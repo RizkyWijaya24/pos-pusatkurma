@@ -19,6 +19,13 @@ Artisan::command('orders:clear-unpaid', function () {
 
 Schedule::command('orders:clear-unpaid')->hourly();
 
+Artisan::command('loyalty:expire-points', function (\App\Services\MemberLoyaltyService $loyaltyService) {
+    $res = $loyaltyService->expireOverduePoints();
+    $this->info("Selesai: {$res['expired_batches']} batch ({$res['expired_points']} poin) ditandai kedaluwarsa.");
+})->purpose('Tandai poin member yang sudah melewati tanggal kedaluwarsa (FIFO ledger)');
+
+Schedule::command('loyalty:expire-points')->dailyAt('01:15');
+
 Artisan::command('purchases:fix-unit-conversions', function () {
     $this->info("Scanning purchase items for mismatched units vs product base units...");
     $items = \App\Models\PurchaseItem::with(['product', 'purchase'])->get();

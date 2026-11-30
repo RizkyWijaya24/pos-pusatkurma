@@ -40,9 +40,13 @@ class ProductController extends Controller
 
         $isBundle = filter_var($request->is_bundle, FILTER_VALIDATE_BOOLEAN);
         $isActive = $request->has('is_active') ? filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN) : true;
+        $isPointEligible = $request->has('is_point_eligible') ? filter_var($request->is_point_eligible, FILTER_VALIDATE_BOOLEAN) : true;
+        $resellerPrice = ($request->reseller_price !== null && $request->reseller_price !== '') ? $request->reseller_price : null;
         $request->merge([
             'is_bundle' => $isBundle,
             'is_active' => $isActive,
+            'is_point_eligible' => $isPointEligible,
+            'reseller_price' => $resellerPrice,
         ]);
 
         if (empty($request->sku)) {
@@ -55,6 +59,7 @@ class ProductController extends Controller
             'category' => 'required|string|max:255',
             'cost_price' => 'required|integer|min:0',
             'selling_price' => 'required|integer|min:0',
+            'reseller_price' => 'nullable|integer|min:0',
             'price_unit' => 'required|string|in:gram,kg,pcs,pack,dus',
             'stock' => $isBundle ? 'nullable|numeric' : 'required|numeric|min:0',
             'weight_grams' => 'nullable|integer|min:1',
@@ -65,6 +70,7 @@ class ProductController extends Controller
             'price_tiers.*.price' => 'required|integer|min:0',
             'is_bundle' => 'boolean',
             'is_active' => 'boolean',
+            'is_point_eligible' => 'boolean',
             'bundle_items' => $isBundle ? 'required|array|min:1' : 'nullable|array',
             'bundle_items.*.product_id' => 'required_with:bundle_items|exists:products,id',
             'bundle_items.*.quantity' => 'required_with:bundle_items|numeric|min:0.01',
@@ -189,9 +195,15 @@ class ProductController extends Controller
         }
         $isBundle = filter_var($request->is_bundle, FILTER_VALIDATE_BOOLEAN);
         $isActive = $request->has('is_active') ? filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN) : $product->is_active;
+        $isPointEligible = $request->has('is_point_eligible')
+            ? filter_var($request->is_point_eligible, FILTER_VALIDATE_BOOLEAN)
+            : (bool) ($product->is_point_eligible ?? true);
+        $resellerPrice = ($request->reseller_price !== null && $request->reseller_price !== '') ? $request->reseller_price : null;
         $request->merge([
             'is_bundle' => $isBundle,
             'is_active' => $isActive,
+            'is_point_eligible' => $isPointEligible,
+            'reseller_price' => $resellerPrice,
         ]);
 
         if (empty($request->sku)) {
@@ -204,6 +216,7 @@ class ProductController extends Controller
             'category' => 'required|string|max:255',
             'cost_price' => 'required|integer|min:0',
             'selling_price' => 'required|integer|min:0',
+            'reseller_price' => 'nullable|integer|min:0',
             'price_unit' => 'required|string|in:gram,kg,pcs,pack,dus',
             'stock' => $isBundle ? 'nullable|numeric' : 'required|numeric|min:0',
             'weight_grams' => 'nullable|integer|min:1',
@@ -214,6 +227,7 @@ class ProductController extends Controller
             'price_tiers.*.price' => 'required|integer|min:0',
             'is_bundle' => 'boolean',
             'is_active' => 'boolean',
+            'is_point_eligible' => 'boolean',
             'bundle_items' => $isBundle ? 'required|array|min:1' : 'nullable|array',
             'bundle_items.*.product_id' => 'required_with:bundle_items|exists:products,id',
             'bundle_items.*.quantity' => 'required_with:bundle_items|numeric|min:0.01',

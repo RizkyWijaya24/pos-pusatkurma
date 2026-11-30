@@ -153,6 +153,8 @@ class DashboardController extends Controller
                     'name' => $product->name,
                     'category' => $product->category,
                     'price' => (int) $product->selling_price, // map selling_price to price in PHP
+                    'reseller_price' => $product->reseller_price !== null ? (int) $product->reseller_price : null,
+                    'is_point_eligible' => (bool) ($product->is_point_eligible ?? true),
                     'price_unit' => $product->price_unit,
                     'image_path' => $product->image_path,
                     'stock' => $stock,
@@ -313,6 +315,8 @@ class DashboardController extends Controller
             })
             ->sum('amount');
 
+        $loyaltySettings = \App\Models\LoyaltySetting::current();
+
         return view('kasir.dashboard', compact(
             'products',
             'todayTransactionsMapped',
@@ -321,7 +325,8 @@ class DashboardController extends Controller
             'affiliates',
             'productsVersion',
             'unpaidDpMapped',
-            'extraDpCashToday'
+            'extraDpCashToday',
+            'loyaltySettings'
         ));
     }
 
@@ -416,15 +421,14 @@ class DashboardController extends Controller
             ->where('payment_status', '!=', 'cancelled')
             ->first();
 
-        // Pengeluaran operasional dicatat per cabang (tidak terpisah per saluran).
-        // Saat memfilter saluran spesifik (Retail/Wholesale), jangan kurangkan pengeluaran seluruh cabang ke satu saluran.
-        $activeExpenses = $isChannelFiltered
-            ? 0.0
-            : (float) $expenseQuery()->whereBetween('created_at', [$start, $end])->sum('amount');
+        // Pengeluaran operasional lengkap: Kas Keluar Kasir + Biaya Tetap (Sewa/Gaji/Utilitas Prorata) + Komisi Afiliasi B2B.
+        // Saat memfilter saluran spesifik (Retail/Wholesale), hanya beban komisi saluran yang dikurangkan ke Laba Saluran.
+        $activeBranchCount = max(1, $branches->count());
+        $activeOverhead = $this->calculatePeriodOverhead($start, $end, $selectedBranch, $selectedChannel, $activeBranchCount);
+        $compOverhead = $this->calculatePeriodOverhead($comparisonStart, $comparisonEnd, $selectedBranch, $selectedChannel, $activeBranchCount);
 
-        $comparisonExpenses = $isChannelFiltered
-            ? 0.0
-            : (float) $expenseQuery()->whereBetween('created_at', [$comparisonStart, $comparisonEnd])->sum('amount');
+        $activeExpenses = $activeOverhead['total_expenses'];
+        $comparisonExpenses = $compOverhead['total_expenses'];
 
         $activeRevenue = (float) ($activeStats->omset ?? 0);
         $activeGrossProfit = (float) ($activeStats->gross_profit ?? 0);
@@ -629,10 +633,37 @@ class DashboardController extends Controller
                     ->groupBy('branch_name')
                     ->pluck('total_expense', 'branch_name');
 
+            $branchCommissions = \App\Models\KomisiLedger::query()
+                ->join('transactions', 'komisi_ledger.transaction_id', '=', 'transactions.id')
+                ->where('komisi_ledger.type', 'credit')
+                ->whereIn('komisi_ledger.status', ['approved', 'paid'])
+                ->whereBetween('transactions.created_at', [$start, $end])
+                ->where('transactions.payment_status', '!=', 'cancelled')
+                ->when($selectedChannel !== 'all', function ($q) use ($selectedChannel) {
+                    if ($selectedChannel === 'wholesale') {
+                        $q->where('transactions.transaction_type', 'wholesale');
+                    } else {
+                        $q->where(function ($sub) {
+                            $sub->where('transactions.transaction_type', '!=', 'wholesale')
+                                ->orWhereNull('transactions.transaction_type');
+                        });
+                    }
+                })
+                ->selectRaw("COALESCE(transactions.branch, 'Pusat Cianjur') as branch_name, SUM(komisi_ledger.amount) as total_commission")
+                ->groupBy('branch_name')
+                ->pluck('total_commission', 'branch_name');
+
+            $cachedFixedRows = $activeOverhead['fixed_rows'];
+            $scoreBranchCount = max(1, count($branches) ?: $branchAggregates->count());
+
             foreach ($branchAggregates as $b) {
                 $exp = (float) ($branchExpenses[$b->branch_name] ?? 0);
+                $comm = (float) ($branchCommissions[$b->branch_name] ?? 0);
+                $fixedBranch = $isChannelFiltered
+                    ? 0.0
+                    : \App\Models\FixedExpense::summarizeForRange($cachedFixedRows, $start, $end, $b->branch_name, $scoreBranchCount)['total'];
                 $gross = (float) $b->gross_profit;
-                $net = $gross - $exp;
+                $net = $gross - $exp - $fixedBranch - $comm;
                 $share = $activeRevenue > 0 ? round(((float) $b->omset / $activeRevenue) * 100, 1) : 0;
                 $margin = ((float) $b->omset) > 0 ? round(($net / (float) $b->omset) * 100, 1) : 0;
                 $branchScorecard[] = [
@@ -931,7 +962,7 @@ class DashboardController extends Controller
 
         // 7. Best sellers — Cache 10 menit untuk efisiensi parsing regex string items_summary
         $bestSellerDay = ($filterType === 'harian') ? $dateObj : $start;
-        $bsCacheKey = 'owner_bs_' . md5(($selectedBranch ?? 'all') . '_' . $selectedChannel . '_' . $bestSellerDay->format('Y-m-d') . '_' . $startOfWeek->format('Y-m-d') . '_' . $startOfMonth->format('Y-m'));
+        $bsCacheKey = 'owner_bs_v2_' . md5(($selectedBranch ?? 'all') . '_' . $selectedChannel . '_' . $bestSellerDay->format('Y-m-d') . '_' . $startOfWeek->format('Y-m-d') . '_' . $startOfMonth->format('Y-m'));
 
         $bestSellersData = Cache::remember($bsCacheKey, 600, function () use ($baseQuery, $bestSellerDay, $startOfWeek, $endOfWeek, $startOfMonth, $endOfMonth) {
             $todayTransactions = $baseQuery()
@@ -962,6 +993,29 @@ class DashboardController extends Controller
         $bestSellersToday = $bestSellersData['today'];
         $bestSellersWeekly = $bestSellersData['weekly'];
         $bestSellersMonthly = $bestSellersData['monthly'];
+
+        $memberAnalytics = null;
+        if (\Illuminate\Support\Facades\Schema::hasTable('members')) {
+            $memberTxStats = $baseQuery()
+                ->whereBetween('created_at', [$start, $end])
+                ->where('payment_status', '!=', 'cancelled')
+                ->whereNotNull('member_id')
+                ->selectRaw('COUNT(id) as trx_count, SUM(total_price) as member_revenue, SUM(points_earned) as earned, SUM(points_redeemed) as redeemed, SUM(points_discount) as discount_idr')
+                ->first();
+
+            $memberAnalytics = [
+                'table_ready' => true,
+                'total_members' => \App\Models\Member::active()->count(),
+                'retail_members' => \App\Models\Member::active()->where('tier', 'retail')->count(),
+                'reseller_members' => \App\Models\Member::active()->where('tier', 'reseller')->count(),
+                'points_liability' => (int) \App\Models\Member::active()->where('points_balance', '>', 0)->sum('points_balance'),
+                'period_member_trx' => (int) ($memberTxStats->trx_count ?? 0),
+                'period_member_revenue' => (float) ($memberTxStats->member_revenue ?? 0),
+                'period_points_earned' => (int) ($memberTxStats->earned ?? 0),
+                'period_points_redeemed' => (int) ($memberTxStats->redeemed ?? 0),
+                'period_points_discount' => (int) ($memberTxStats->discount_idr ?? 0),
+            ];
+        }
 
         return view('owner.dashboard', compact(
             'lowStockCount',
@@ -1011,8 +1065,83 @@ class DashboardController extends Controller
             'paymentBreakdown',
             'cashRealizationPercent',
             'branchScorecard',
-            'inventoryMetrics'
+            'inventoryMetrics',
+            'activeOverhead',
+            'memberAnalytics'
         ));
+    }
+
+    /**
+     * Compute period operational expenses combining Kasir cash expenses, prorated FixedExpenses (rent/salaries/utilities),
+     * and B2B affiliate commissions without extra N+1 queries.
+     *
+     * @return array<string, mixed>
+     */
+    private function calculatePeriodOverhead(
+        \Carbon\Carbon $start,
+        \Carbon\Carbon $end,
+        ?string $selectedBranch,
+        string $selectedChannel,
+        int $activeBranchCount = 1
+    ): array {
+        $isChannelFiltered = $selectedChannel !== 'all';
+
+        $cashierExpenses = $isChannelFiltered
+            ? 0.0
+            : (float) \App\Models\Expense::query()
+                ->when($selectedBranch && $selectedBranch !== '', fn($q) => $q->where('branch', $selectedBranch))
+                ->whereBetween('created_at', [$start, $end])
+                ->sum('amount');
+
+        $commissionExpenses = (float) \App\Models\KomisiLedger::query()
+            ->where('type', 'credit')
+            ->whereIn('status', ['approved', 'paid'])
+            ->whereHas('transaction', function ($q) use ($selectedBranch, $selectedChannel, $start, $end) {
+                $q->where('payment_status', '!=', 'cancelled')
+                  ->whereBetween('created_at', [$start, $end]);
+                if ($selectedBranch && $selectedBranch !== '') {
+                    $q->where('branch', $selectedBranch);
+                }
+                $this->applyChannelScope($q, $selectedChannel);
+            })
+            ->sum('amount');
+
+        $fixedTableReady = \Illuminate\Support\Facades\Schema::hasTable('fixed_expenses');
+        $fixedRows = collect();
+        $fixedSummary = ['total' => 0.0, 'by_category' => [], 'items' => [], 'active_count' => 0];
+
+        if ($fixedTableReady) {
+            $fixedRows = \Illuminate\Support\Facades\Cache::remember(
+                \App\Http\Controllers\FixedExpenseController::CACHE_KEY,
+                300,
+                fn() => \App\Models\FixedExpense::where('is_active', true)->get()
+            );
+
+            if (!$isChannelFiltered) {
+                $fixedSummary = \App\Models\FixedExpense::summarizeForRange(
+                    $fixedRows,
+                    $start,
+                    $end,
+                    $selectedBranch,
+                    $activeBranchCount
+                );
+            }
+        }
+
+        $fixedTotal = (float) ($fixedSummary['total'] ?? 0.0);
+        $totalExpenses = $cashierExpenses + $fixedTotal + $commissionExpenses;
+
+        return [
+            'cashier' => round($cashierExpenses),
+            'fixed' => round($fixedTotal),
+            'commission' => round($commissionExpenses),
+            'total_expenses' => round($totalExpenses),
+            'fixed_by_category' => $fixedSummary['by_category'] ?? [],
+            'fixed_items' => $fixedSummary['items'] ?? [],
+            'has_fixed_expenses' => ($fixedSummary['active_count'] ?? 0) > 0,
+            'fixed_table_ready' => $fixedTableReady,
+            'fixed_rows' => $fixedRows,
+        ];
     }
 
     /**
@@ -1172,104 +1301,328 @@ class DashboardController extends Controller
      * Parse items_summary from transactions and return top selling products.
      * Combines Normalization (Gram -> Kg) and Sorting by Purchase Frequency.
      */
-    private function getBestSellers($transactions, $limit = 5)
+    private function normalizeBestSellerUnitGroup(?string $unit): string
     {
-        $bestSellers = [];
-        foreach ($transactions as $trx) {
-            if (empty($trx->items_summary)) {
+        $lower = strtolower(trim((string) $unit));
+        if ($lower === '' || $lower === 'unit') {
+            return 'pcs';
+        }
+        if (in_array($lower, ['gram', 'g', 'gr', 'kg', 'kilogram'], true)) {
+            return 'kg';
+        }
+        return $lower;
+    }
+
+    private function formatBestSellerUnitLabel(string $unitGroup): string
+    {
+        if ($unitGroup === 'kg') {
+            return 'Kg / Gram';
+        }
+        return ucfirst($unitGroup);
+    }
+
+    private function parseSummaryNumber(?string $raw): float
+    {
+        $clean = trim((string) $raw);
+        if ($clean === '') {
+            return 0.0;
+        }
+        // e.g. "175.000" or "1.450.000" (Indonesian thousand separators without decimals)
+        if (preg_match('/^\d{1,3}(\.\d{3})+$/', $clean)) {
+            return (float) str_replace('.', '', $clean);
+        }
+        // Both dot & comma, e.g. "175.000,50"
+        if (str_contains($clean, '.') && str_contains($clean, ',')) {
+            return (float) str_replace(['.', ','], ['', '.'], $clean);
+        }
+        return (float) str_replace(',', '.', $clean);
+    }
+
+    /**
+     * Parse items_summary string once into normalized item tokens.
+     *
+     * @return array<int, array{name:string, qty:float, raw_unit:string, unit_group:string, explicit_price:?float}>
+     */
+    private function parseSummaryItems(?string $summary): array
+    {
+        if (empty($summary)) {
+            return [];
+        }
+
+        $parsed = [];
+        foreach (explode(', ', $summary) as $part) {
+            $trimmed = trim($part);
+            if ($trimmed === '' || in_array($trimmed, ['[Stok Sudah Didata]', '[Tanpa Potong Stok]', '[Piutang Manual]'], true)) {
                 continue;
             }
-            $parts = explode(', ', $trx->items_summary);
-            $seenInThisTransaction = [];
-            foreach ($parts as $part) {
-                $trimmed = trim($part);
-                if (empty($trimmed)) {
-                    continue;
-                }
 
-                // Match: "Nama Produk (2 pcs x 50000)" or "Nama Produk (2 pcs)"
-                if (preg_match('/^(.*?)\s*\(\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z\s]+?)(?:\s*x\s*[\d.,]+)?\s*\)$/i', $trimmed, $matches)) {
-                    $name = trim($matches[1]);
-                    $qty = floatval(str_replace(',', '.', $matches[2]));
-                    $unit = strtolower(trim($matches[3]));
-                } elseif (preg_match('/^(.*?)\s*\(.*?\)$/', $trimmed, $matches)) {
-                    $name = trim($matches[1]);
-                    $qty = 1.0;
-                    $unit = 'pcs';
-                } else {
-                    $name = $trimmed;
-                    $qty = 1.0;
-                    $unit = 'pcs';
-                }
+            if (preg_match('/^(.*)\s*\(\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z\s]+?)(?:\s*x\s*([\d.,]+))?\s*\)$/i', $trimmed, $m)) {
+                $name = trim($m[1]);
+                $qty = $this->parseSummaryNumber($m[2]);
+                $rawUnit = strtolower(trim($m[3]));
+                $explicitPrice = isset($m[4]) && $m[4] !== '' ? $this->parseSummaryNumber($m[4]) : null;
+            } elseif (preg_match('/^(.*)\s*\(.*?\)$/', $trimmed, $m)) {
+                $name = trim($m[1]);
+                $qty = 1.0;
+                $rawUnit = 'pcs';
+                $explicitPrice = null;
+            } else {
+                $name = $trimmed;
+                $qty = 1.0;
+                $rawUnit = 'pcs';
+                $explicitPrice = null;
+            }
 
-                // Normalize weight unit: gram -> kg
-                if ($unit === 'gram' || $unit === 'g') {
-                    $qty = $qty / 1000;
-                    $unit = 'kg';
-                }
+            if ($name === '') {
+                continue;
+            }
 
-                $nameKey = mb_strtolower($name);
+            $parsed[] = [
+                'name' => $name,
+                'qty' => $qty,
+                'raw_unit' => $rawUnit,
+                'unit_group' => $this->normalizeBestSellerUnitGroup($rawUnit),
+                'explicit_price' => $explicitPrice,
+            ];
+        }
 
-                if (!isset($bestSellers[$nameKey])) {
-                    $bestSellers[$nameKey] = [
-                        'name' => $name,
-                        'qty' => 0.0,
-                        'unit' => $unit,
-                        'count' => 0
-                    ];
-                }
-                
-                $bestSellers[$nameKey]['qty'] += $qty;
-                if ($unit === 'kg') {
-                    $bestSellers[$nameKey]['unit'] = 'kg';
-                }
-                
-                if (!isset($seenInThisTransaction[$nameKey])) {
-                    $bestSellers[$nameKey]['count'] += 1;
-                    $seenInThisTransaction[$nameKey] = true;
-                }
+        return $parsed;
+    }
+
+    /**
+     * Match the right Product master row for a given unit group when multiple products share the same name.
+     */
+    private function matchProductVariant($variants, string $rawUnit, string $unitGroup): ?\App\Models\Product
+    {
+        if (!$variants || $variants->isEmpty()) {
+            return null;
+        }
+
+        $rawLower = strtolower(trim($rawUnit));
+        $exact = $variants->first(fn($p) => strtolower(trim((string) $p->price_unit)) === $rawLower);
+        if ($exact) {
+            return $exact;
+        }
+
+        $groupMatch = $variants->first(fn($p) => $this->normalizeBestSellerUnitGroup($p->price_unit) === $unitGroup);
+        if ($groupMatch) {
+            return $groupMatch;
+        }
+
+        return $variants->count() === 1 ? $variants->first() : null;
+    }
+
+    /**
+     * Convert raw parsed qty/unit into normalized display qty + accurate revenue & cost without 1000x unit mismatch.
+     *
+     * @return array{display_qty:float, display_unit:string, line_revenue:float, line_cost:float}
+     */
+    private function computeItemFinancials(float $rawQty, string $rawUnit, ?float $explicitPrice, ?\App\Models\Product $product): array
+    {
+        $rawLower = strtolower(trim($rawUnit));
+        $isRawGram = in_array($rawLower, ['gram', 'g', 'gr'], true);
+        $isRawKg = in_array($rawLower, ['kg', 'kilogram'], true);
+
+        $displayQty = $isRawGram ? ($rawQty / 1000) : $rawQty;
+        $displayUnit = ($isRawGram || $isRawKg) ? 'kg' : $rawLower;
+
+        $qtyInMaster = $rawQty;
+        if ($product) {
+            $masterUnit = strtolower(trim((string) $product->price_unit));
+            $isMasterGram = in_array($masterUnit, ['gram', 'g', 'gr'], true);
+            $isMasterKg = in_array($masterUnit, ['kg', 'kilogram'], true);
+
+            if ($isRawGram && $isMasterKg) {
+                $qtyInMaster = $rawQty / 1000;
+            } elseif ($isRawKg && $isMasterGram) {
+                $qtyInMaster = $rawQty * 1000;
             }
         }
 
-        // Sort descending by transaction frequency (count), secondary by total quantity (qty)
-        uasort($bestSellers, function ($a, $b) {
+        // Note: explicitPrice saved in items_summary is price per rawUnit (e.g. 66 per gram, 175000 per dus).
+        if ($explicitPrice !== null && $explicitPrice > 0) {
+            $lineRevenue = $rawQty * $explicitPrice;
+        } elseif ($product && (float) $product->selling_price > 0) {
+            $lineRevenue = $qtyInMaster * (float) $product->selling_price;
+        } else {
+            $lineRevenue = 0.0;
+        }
+
+        $lineCost = ($product && (float) $product->cost_price > 0)
+            ? ($qtyInMaster * (float) $product->cost_price)
+            : 0.0;
+
+        return [
+            'display_qty' => $displayQty,
+            'display_unit' => $displayUnit,
+            'line_revenue' => $lineRevenue,
+            'line_cost' => $lineCost,
+        ];
+    }
+
+    private function formatBestSellerQtyText(float $qty, string $unit): string
+    {
+        $formatted = rtrim(rtrim(number_format($qty, 2, ',', '.'), '0'), ',');
+        return ($formatted === '' ? '0' : $formatted) . ' ' . $unit;
+    }
+
+    private function getBestSellers($transactions, $limit = 5)
+    {
+        $aggregated = [];
+        $candidateNames = [];
+
+        foreach ($transactions as $trx) {
+            $parsedItems = $this->parseSummaryItems($trx->items_summary);
+            if (empty($parsedItems)) {
+                continue;
+            }
+
+            $seenProductInTrx = [];
+            $seenUnitInTrx = [];
+
+            foreach ($parsedItems as $pi) {
+                $name = $pi['name'];
+                $nameKey = mb_strtolower($name);
+                $unitGroup = $pi['unit_group'];
+                $candidateNames[$nameKey] = $name;
+
+                if (!isset($aggregated[$nameKey])) {
+                    $aggregated[$nameKey] = [
+                        'name' => $name,
+                        'count' => 0,
+                        'units' => [],
+                    ];
+                }
+
+                if (!isset($seenProductInTrx[$nameKey])) {
+                    $aggregated[$nameKey]['count'] += 1;
+                    $seenProductInTrx[$nameKey] = true;
+                }
+
+                if (!isset($aggregated[$nameKey]['units'][$unitGroup])) {
+                    $aggregated[$nameKey]['units'][$unitGroup] = [
+                        'unit_group' => $unitGroup,
+                        'unit' => $unitGroup,
+                        'label' => $this->formatBestSellerUnitLabel($unitGroup),
+                        'count' => 0,
+                        'raw_items' => [],
+                    ];
+                }
+
+                if (!isset($seenUnitInTrx[$nameKey . '|' . $unitGroup])) {
+                    $aggregated[$nameKey]['units'][$unitGroup]['count'] += 1;
+                    $seenUnitInTrx[$nameKey . '|' . $unitGroup] = true;
+                }
+
+                $aggregated[$nameKey]['units'][$unitGroup]['raw_items'][] = $pi;
+            }
+        }
+
+        // Preload product variants only for aggregated names? Wait: sort top slice first to keep DB IN() tiny,
+        // or fetch all matching variants in 1 query for top candidates.
+        uasort($aggregated, function ($a, $b) {
             if ($b['count'] === $a['count']) {
-                return $b['qty'] <=> $a['qty'];
+                $aVol = array_sum(array_map(fn($u) => count($u['raw_items']), $a['units']));
+                $bVol = array_sum(array_map(fn($u) => count($u['raw_items']), $b['units']));
+                return $bVol <=> $aVol;
             }
             return $b['count'] <=> $a['count'];
         });
 
-        $sliced = array_values(array_slice($bestSellers, 0, $limit));
-        
-        // Enrich with product image, category, prices, and revenue/profit calculations
+        $sliced = array_values(array_slice($aggregated, 0, $limit));
         $names = array_column($sliced, 'name');
-        $products = \App\Models\Product::whereIn('name', $names)->get()->keyBy(fn($p) => mb_strtolower($p->name));
-        
-        foreach ($sliced as &$item) {
-            $product = $products->get(mb_strtolower($item['name']));
-            $item['image_path'] = $product ? $product->image_path : null;
-            $item['category'] = $product ? $product->category : 'Umum';
-            $item['sku'] = $product ? $product->sku : '-';
-            $item['stock'] = $product ? (float) $product->stock : 0;
-            $item['price_unit'] = $product ? $product->price_unit : $item['unit'];
-            $item['selling_price'] = $product ? (float) $product->selling_price : 0;
-            $item['cost_price'] = $product ? (float) $product->cost_price : 0;
+        $productsByName = !empty($names)
+            ? \App\Models\Product::whereIn('name', $names)
+                ->select('id', 'sku', 'name', 'category', 'price_unit', 'selling_price', 'cost_price', 'stock', 'image_path')
+                ->get()
+                ->groupBy(fn($p) => mb_strtolower($p->name))
+            : collect();
 
-            // Normalize gram to kg for revenue & profit
-            $qtyMultiplier = 1;
-            if ($product && in_array(strtolower($product->price_unit), ['gram', 'g']) && $item['unit'] === 'kg') {
-                $qtyMultiplier = 1000;
-            } elseif ($product && in_array(strtolower($item['unit']), ['gram', 'g']) && strtolower($product->price_unit) === 'kg') {
-                $qtyMultiplier = 0.001;
+        $results = [];
+        foreach ($sliced as $entry) {
+            $nameKey = mb_strtolower($entry['name']);
+            $variants = $productsByName->get($nameKey, collect());
+
+            $unitBreakdown = [];
+            $totalRevenue = 0.0;
+            $totalCost = 0.0;
+            $primaryProduct = null;
+            $primaryUnitEntry = null;
+
+            foreach ($entry['units'] as $unitGroup => $unitData) {
+                $matchedProduct = $this->matchProductVariant($variants, $unitData['raw_items'][0]['raw_unit'] ?? $unitGroup, $unitGroup);
+                if (!$primaryProduct && $matchedProduct) {
+                    $primaryProduct = $matchedProduct;
+                }
+
+                $unitQty = 0.0;
+                $unitRev = 0.0;
+                $unitCost = 0.0;
+
+                foreach ($unitData['raw_items'] as $ri) {
+                    $calc = $this->computeItemFinancials($ri['qty'], $ri['raw_unit'], $ri['explicit_price'], $matchedProduct);
+                    $unitQty += $calc['display_qty'];
+                    $unitRev += $calc['line_revenue'];
+                    $unitCost += $calc['line_cost'];
+                }
+
+                $unitRevRounded = round($unitRev);
+                $unitCostRounded = round($unitCost);
+                $unitProfitRounded = max(0, $unitRevRounded - $unitCostRounded);
+                $totalRevenue += $unitRevRounded;
+                $totalCost += $unitCostRounded;
+
+                $bdItem = [
+                    'unit_group' => $unitGroup,
+                    'unit' => $unitGroup,
+                    'label' => $unitData['label'],
+                    'qty' => round($unitQty, 2),
+                    'count' => $unitData['count'],
+                    'sku' => $matchedProduct ? $matchedProduct->sku : '-',
+                    'revenue' => $unitRevRounded,
+                    'profit' => $unitProfitRounded,
+                    'margin' => $unitRevRounded > 0 ? round(($unitProfitRounded / $unitRevRounded) * 100, 1) : 0,
+                ];
+                $unitBreakdown[] = $bdItem;
+
+                if ($primaryUnitEntry === null || $bdItem['count'] > $primaryUnitEntry['count']) {
+                    $primaryUnitEntry = $bdItem;
+                }
             }
-            $calcQty = $item['qty'] * $qtyMultiplier;
-            $item['qty'] = round((float) $item['qty'], 2);
-            $item['estimated_revenue'] = $item['selling_price'] > 0 ? round($calcQty * $item['selling_price']) : 0;
-            $item['estimated_profit'] = ($item['selling_price'] > 0 && $item['cost_price'] > 0) ? max(0, round($calcQty * ($item['selling_price'] - $item['cost_price']))) : 0;
-        }
-        unset($item);
 
-        return $sliced;
+            if (!$primaryProduct) {
+                $primaryProduct = $variants->first();
+            }
+
+            $qtyDisplayParts = array_map(
+                fn($u) => $this->formatBestSellerQtyText($u['qty'], $u['unit']),
+                $unitBreakdown
+            );
+
+            $totalRevInt = (int) round($totalRevenue);
+            $totalProfitInt = (int) max(0, round($totalRevenue - $totalCost));
+
+            $results[] = [
+                'name' => $entry['name'],
+                'count' => $entry['count'],
+                'qty' => $primaryUnitEntry ? $primaryUnitEntry['qty'] : 0.0,
+                'unit' => $primaryUnitEntry ? $primaryUnitEntry['unit'] : 'pcs',
+                'qty_display' => implode(' + ', $qtyDisplayParts),
+                'has_multi_units' => count($unitBreakdown) > 1,
+                'unit_breakdown' => $unitBreakdown,
+                'image_path' => $primaryProduct ? $primaryProduct->image_path : null,
+                'category' => $primaryProduct ? $primaryProduct->category : 'Umum',
+                'sku' => $primaryProduct ? $primaryProduct->sku : '-',
+                'stock' => $primaryProduct ? (float) $primaryProduct->stock : 0,
+                'price_unit' => $primaryProduct ? $primaryProduct->price_unit : ($primaryUnitEntry['unit'] ?? 'pcs'),
+                'selling_price' => $primaryProduct ? (float) $primaryProduct->selling_price : 0,
+                'cost_price' => $primaryProduct ? (float) $primaryProduct->cost_price : 0,
+                'estimated_revenue' => $totalRevInt,
+                'estimated_profit' => $totalProfitInt,
+            ];
+        }
+
+        return $results;
     }
 
     /**
@@ -1405,13 +1758,17 @@ class DashboardController extends Controller
             $idx = 1;
             foreach ($bestSellers as $item) {
                 $rowClass = $idx % 2 === 0 ? ' class="stripe"' : '';
+                $qtyText = !empty($item['has_multi_units']) && !empty($item['qty_display'])
+                    ? $item['qty_display']
+                    : number_format($item['qty'], 2, ',', '.');
+                $unitText = !empty($item['has_multi_units']) ? 'Multi-Satuan' : $item['unit'];
                 echo '<tr' . $rowClass . '>';
                 echo '<td class="center font-bold">#' . $idx++ . '</td>';
                 echo '<td class="bold">' . htmlspecialchars($item['name']) . '</td>';
                 echo '<td>' . htmlspecialchars($item['category'] ?? 'Umum') . '</td>';
                 echo '<td class="center">' . $item['count'] . 'x Transaksi</td>';
-                echo '<td class="right bold">' . number_format($item['qty'], 2, ',', '.') . '</td>';
-                echo '<td class="center font-bold">' . htmlspecialchars($item['unit']) . '</td>';
+                echo '<td class="right bold">' . htmlspecialchars($qtyText) . '</td>';
+                echo '<td class="center font-bold">' . htmlspecialchars($unitText) . '</td>';
                 echo '</tr>';
             }
 
@@ -1491,162 +1848,330 @@ class DashboardController extends Controller
 
         $baseQuery = fn() => $this->makeTransactionQuery($activeBranch, $selectedChannel);
 
-        // 1. Fetch matching transactions in range with created_at index
+        // 1. Fetch matching transactions once (lean columns) to keep server memory low
         $transactions = $baseQuery()
-            ->with('cashier')
+            ->select('id', 'transaction_code', 'cashier_id', 'branch', 'payment_method', 'payment_status', 'total_price', 'items_summary', 'created_at')
+            ->with('cashier:id,name')
             ->whereBetween('created_at', [$start, $end])
             ->where('payment_status', '!=', 'cancelled')
             ->where('items_summary', 'LIKE', '%' . $productName . '%')
             ->orderByDesc('created_at')
             ->get();
 
-        // 2. Fetch product master
-        $product = \App\Models\Product::where('name', $productName)->first();
+        // 2. Fetch ALL master variants matching this product name in 1 query
+        $productVariants = \App\Models\Product::whereRaw('LOWER(name) = ?', [mb_strtolower($productName)])
+            ->select('id', 'sku', 'name', 'category', 'price_unit', 'selling_price', 'cost_price', 'stock', 'image_path')
+            ->get();
+        if ($productVariants->isEmpty()) {
+            $productVariants = \App\Models\Product::where('name', $productName)
+                ->select('id', 'sku', 'name', 'category', 'price_unit', 'selling_price', 'cost_price', 'stock', 'image_path')
+                ->get();
+        }
 
-        $totalQty = 0.0;
-        $unit = 'pcs';
-        $transactionCount = 0;
-        $totalRevenue = 0.0;
-        $branchBreakdown = [];
-        $transactionList = [];
+        $unitBuckets = [];
+        $allBucket = [
+            'trx_count' => 0,
+            'total_revenue' => 0.0,
+            'total_cost' => 0.0,
+            'branches' => [],
+            'transactions' => [],
+        ];
+
+        $formatProductPayload = static function (?\App\Models\Product $prod, string $fallbackName, string $fallbackUnit): array {
+            return [
+                'id' => $prod ? $prod->id : null,
+                'name' => $prod ? $prod->name : $fallbackName,
+                'sku' => $prod ? $prod->sku : '-',
+                'category' => $prod ? $prod->category : 'Umum',
+                'stock' => $prod ? (float) $prod->stock : 0,
+                'price_unit' => $prod ? $prod->price_unit : $fallbackUnit,
+                'selling_price' => $prod ? (float) $prod->selling_price : 0,
+                'cost_price' => $prod ? (float) $prod->cost_price : 0,
+                'image_path' => $prod && $prod->image_path ? asset('storage/' . $prod->image_path) : null,
+            ];
+        };
+
+        $targetLower = mb_strtolower($productName);
 
         foreach ($transactions as $trx) {
-            if (empty($trx->items_summary)) {
+            $parsedItems = $this->parseSummaryItems($trx->items_summary);
+            if (empty($parsedItems)) {
                 continue;
             }
 
-            $parts = explode(', ', $trx->items_summary);
-            $foundInThisTrx = false;
-            $qtyInTrx = 0.0;
-            $itemUnit = 'pcs';
-            $itemPrice = 0.0;
-
-            foreach ($parts as $part) {
-                $trimmed = trim($part);
-                if (stripos($trimmed, $productName) === false) {
+            $trxPerUnit = [];
+            foreach ($parsedItems as $pi) {
+                $itemLower = mb_strtolower($pi['name']);
+                // Exact match preferred; fallback substring match if same base name
+                if ($itemLower !== $targetLower && stripos($pi['name'], $productName) === false) {
                     continue;
                 }
 
-                if (preg_match('/^(.*?)\s*\(\s*(\d+(?:[.,]\d+)?)\s*([a-zA-Z\s]+?)(?:\s*x\s*([\d.,]+))?\s*\)$/i', $trimmed, $m)) {
-                    $matchedName = trim($m[1]);
-                    if (strcasecmp($matchedName, $productName) === 0 || stripos($matchedName, $productName) !== false) {
-                        $parsedQty = floatval(str_replace(',', '.', $m[2]));
-                        $parsedUnit = strtolower(trim($m[3]));
-                        $parsedPrice = isset($m[4]) ? floatval(str_replace(['.', ','], ['', '.'], $m[4])) : ($product ? (float) $product->selling_price : 0);
+                $unitGroup = $pi['unit_group'];
+                $matchedProduct = $this->matchProductVariant($productVariants, $pi['raw_unit'], $unitGroup);
+                $calc = $this->computeItemFinancials($pi['qty'], $pi['raw_unit'], $pi['explicit_price'], $matchedProduct);
 
-                        if ($parsedUnit === 'gram' || $parsedUnit === 'g') {
-                            $parsedQty = $parsedQty / 1000;
-                            $parsedUnit = 'kg';
-                        }
-
-                        $qtyInTrx += $parsedQty;
-                        $itemUnit = $parsedUnit;
-                        $itemPrice = $parsedPrice;
-                        $foundInThisTrx = true;
-                    }
-                } elseif (stripos($trimmed, $productName) !== false) {
-                    $qtyInTrx += 1.0;
-                    $itemPrice = $product ? (float) $product->selling_price : 0;
-                    $foundInThisTrx = true;
+                if (!isset($trxPerUnit[$unitGroup])) {
+                    $trxPerUnit[$unitGroup] = [
+                        'qty' => 0.0,
+                        'revenue' => 0.0,
+                        'cost' => 0.0,
+                        'matched_product' => $matchedProduct,
+                    ];
+                }
+                $trxPerUnit[$unitGroup]['qty'] += $calc['display_qty'];
+                $trxPerUnit[$unitGroup]['revenue'] += $calc['line_revenue'];
+                $trxPerUnit[$unitGroup]['cost'] += $calc['line_cost'];
+                if (!$trxPerUnit[$unitGroup]['matched_product'] && $matchedProduct) {
+                    $trxPerUnit[$unitGroup]['matched_product'] = $matchedProduct;
                 }
             }
 
-            if ($foundInThisTrx && $qtyInTrx > 0) {
-                $totalQty += $qtyInTrx;
-                $unit = $itemUnit;
-                $transactionCount++;
+            if (empty($trxPerUnit)) {
+                continue;
+            }
 
-                $lineTotal = $itemPrice > 0 ? ($qtyInTrx * $itemPrice) : 0;
-                $totalRevenue += $lineTotal;
+            $branchName = $trx->branch ?: 'Pusat Cianjur';
+            $trxCreatedStr = $trx->created_at->translatedFormat('d M Y H:i');
+            $cashierName = $trx->cashier ? $trx->cashier->name : '-';
 
-                $branchName = $trx->branch ?: 'Pusat Cianjur';
-                if (!isset($branchBreakdown[$branchName])) {
-                    $branchBreakdown[$branchName] = [
+            $allBucket['trx_count'] += 1;
+            if (!isset($allBucket['branches'][$branchName])) {
+                $allBucket['branches'][$branchName] = [
+                    'branch' => $branchName,
+                    'trx_count' => 0,
+                    'revenue' => 0.0,
+                    'unit_qtys' => [],
+                ];
+            }
+            $allBucket['branches'][$branchName]['trx_count'] += 1;
+
+            $allLineRev = 0.0;
+            $allLineQtyParts = [];
+
+            foreach ($trxPerUnit as $unitGroup => $data) {
+                if (!isset($unitBuckets[$unitGroup])) {
+                    $unitBuckets[$unitGroup] = [
+                        'unit_group' => $unitGroup,
+                        'label' => $this->formatBestSellerUnitLabel($unitGroup),
+                        'matched_product' => $data['matched_product'],
+                        'total_qty' => 0.0,
+                        'trx_count' => 0,
+                        'total_revenue' => 0.0,
+                        'total_cost' => 0.0,
+                        'branches' => [],
+                        'transactions' => [],
+                    ];
+                }
+
+                $uQty = $data['qty'];
+                $uRev = $data['revenue'];
+                $uCost = $data['cost'];
+
+                $unitBuckets[$unitGroup]['total_qty'] += $uQty;
+                $unitBuckets[$unitGroup]['trx_count'] += 1;
+                $unitBuckets[$unitGroup]['total_revenue'] += $uRev;
+                $unitBuckets[$unitGroup]['total_cost'] += $uCost;
+                if (!$unitBuckets[$unitGroup]['matched_product'] && $data['matched_product']) {
+                    $unitBuckets[$unitGroup]['matched_product'] = $data['matched_product'];
+                }
+
+                if (!isset($unitBuckets[$unitGroup]['branches'][$branchName])) {
+                    $unitBuckets[$unitGroup]['branches'][$branchName] = [
                         'branch' => $branchName,
                         'qty' => 0.0,
-                        'unit' => $unit,
+                        'unit' => $unitGroup,
+                        'qty_display' => '',
                         'trx_count' => 0,
                         'revenue' => 0.0,
                     ];
                 }
-                $branchBreakdown[$branchName]['qty'] += $qtyInTrx;
-                $branchBreakdown[$branchName]['trx_count'] += 1;
-                $branchBreakdown[$branchName]['revenue'] += $lineTotal;
+                $unitBuckets[$unitGroup]['branches'][$branchName]['qty'] += $uQty;
+                $unitBuckets[$unitGroup]['branches'][$branchName]['trx_count'] += 1;
+                $unitBuckets[$unitGroup]['branches'][$branchName]['revenue'] += $uRev;
 
-                if (count($transactionList) < 25) {
-                    $transactionList[] = [
+                if (count($unitBuckets[$unitGroup]['transactions']) < 25) {
+                    $unitBuckets[$unitGroup]['transactions'][] = [
                         'id' => $trx->id,
                         'transaction_code' => $trx->transaction_code,
-                        'created_at' => $trx->created_at->translatedFormat('d M Y H:i'),
+                        'created_at' => $trxCreatedStr,
                         'branch' => $branchName,
-                        'cashier' => $trx->cashier ? $trx->cashier->name : '-',
-                        'qty' => round($qtyInTrx, 2),
-                        'unit' => $itemUnit,
-                        'line_total' => $lineTotal,
+                        'cashier' => $cashierName,
+                        'qty' => round($uQty, 2),
+                        'unit' => $unitGroup,
+                        'qty_display' => $this->formatBestSellerQtyText(round($uQty, 2), $unitGroup),
+                        'line_total' => (int) round($uRev),
                         'total_price' => (float) $trx->total_price,
                         'payment_method' => $trx->payment_method,
                         'payment_status' => $trx->payment_status,
                     ];
                 }
+
+                // Accumulate into All-Units bucket cleanly per unit
+                $allBucket['total_revenue'] += $uRev;
+                $allBucket['total_cost'] += $uCost;
+                $allBucket['branches'][$branchName]['revenue'] += $uRev;
+                $allBucket['branches'][$branchName]['unit_qtys'][$unitGroup] = ($allBucket['branches'][$branchName]['unit_qtys'][$unitGroup] ?? 0.0) + $uQty;
+                $allLineRev += $uRev;
+                $allLineQtyParts[] = $this->formatBestSellerQtyText(round($uQty, 2), $unitGroup);
+            }
+
+            if (count($allBucket['transactions']) < 25) {
+                $firstUnitGroup = array_key_first($trxPerUnit);
+                $allBucket['transactions'][] = [
+                    'id' => $trx->id,
+                    'transaction_code' => $trx->transaction_code,
+                    'created_at' => $trxCreatedStr,
+                    'branch' => $branchName,
+                    'cashier' => $cashierName,
+                    'qty' => round($trxPerUnit[$firstUnitGroup]['qty'], 2),
+                    'unit' => $firstUnitGroup,
+                    'qty_display' => implode(' + ', $allLineQtyParts),
+                    'line_total' => (int) round($allLineRev),
+                    'total_price' => (float) $trx->total_price,
+                    'payment_method' => $trx->payment_method,
+                    'payment_status' => $trx->payment_status,
+                ];
             }
         }
 
-        $totalQty = round($totalQty, 2);
-        foreach ($branchBreakdown as &$bb) {
-            $bb['qty'] = round($bb['qty'], 2);
-        }
-        unset($bb);
+        // Build response views keyed by unit_group (+ 'all' when multiple units exist)
+        $unitViews = [];
+        $availableUnits = [];
 
-        if ($totalRevenue == 0 && $product && $product->selling_price > 0) {
-            $totalRevenue = $totalQty * (float) $product->selling_price;
-            foreach ($branchBreakdown as &$bb) {
-                $bb['revenue'] = $bb['qty'] * (float) $product->selling_price;
+        foreach ($unitBuckets as $unitGroup => $bucket) {
+            $rev = (int) round($bucket['total_revenue']);
+            $cost = (int) round($bucket['total_cost']);
+            $profit = max(0, $rev - $cost);
+            $margin = $rev > 0 ? round(($profit / $rev) * 100, 1) : 0;
+            $qtyRounded = round($bucket['total_qty'], 2);
+
+            $branches = [];
+            foreach ($bucket['branches'] as $b) {
+                $b['qty'] = round($b['qty'], 2);
+                $b['qty_display'] = $this->formatBestSellerQtyText($b['qty'], $unitGroup);
+                $b['revenue'] = (int) round($b['revenue']);
+                $branches[] = $b;
             }
-            unset($bb);
-            foreach ($transactionList as &$tl) {
-                if ($tl['line_total'] == 0) {
-                    $tl['line_total'] = $tl['qty'] * (float) $product->selling_price;
+
+            $unitViews[$unitGroup] = [
+                'unit_group' => $unitGroup,
+                'label' => $bucket['label'],
+                'product' => $formatProductPayload($bucket['matched_product'], $productName, $unitGroup),
+                'metrics' => [
+                    'total_qty' => $qtyRounded,
+                    'unit' => $unitGroup,
+                    'volume_display' => $this->formatBestSellerQtyText($qtyRounded, $unitGroup),
+                    'trx_count' => $bucket['trx_count'],
+                    'total_revenue' => $rev,
+                    'estimated_profit' => $profit,
+                    'profit_margin' => $margin,
+                ],
+                'branches' => $branches,
+                'transactions' => $bucket['transactions'],
+            ];
+
+            $availableUnits[] = [
+                'key' => $unitGroup,
+                'label' => 'Satuan ' . $bucket['label'],
+                'trx_count' => $bucket['trx_count'],
+            ];
+        }
+
+        $isMultiUnit = count($unitViews) > 1;
+        $firstKey = array_key_first($unitViews);
+
+        if ($isMultiUnit) {
+            $allRev = (int) round($allBucket['total_revenue']);
+            $allCost = (int) round($allBucket['total_cost']);
+            $allProfit = max(0, $allRev - $allCost);
+            $allMargin = $allRev > 0 ? round(($allProfit / $allRev) * 100, 1) : 0;
+
+            $volumeParts = [];
+            foreach ($unitViews as $ug => $uv) {
+                $volumeParts[] = $uv['metrics']['volume_display'];
+            }
+
+            $allBranches = [];
+            foreach ($allBucket['branches'] as $ab) {
+                $bParts = [];
+                foreach ($ab['unit_qtys'] as $ug => $q) {
+                    $bParts[] = $this->formatBestSellerQtyText(round($q, 2), $ug);
                 }
+                $allBranches[] = [
+                    'branch' => $ab['branch'],
+                    'qty' => 0,
+                    'unit' => '',
+                    'qty_display' => implode(' + ', $bParts),
+                    'trx_count' => $ab['trx_count'],
+                    'revenue' => (int) round($ab['revenue']),
+                ];
             }
-            unset($tl);
+
+            $primaryFallback = $productVariants->first();
+            $unitViews['all'] = [
+                'unit_group' => 'all',
+                'label' => 'Semua Satuan',
+                'product' => $formatProductPayload($primaryFallback, $productName, 'multi'),
+                'metrics' => [
+                    'total_qty' => 0,
+                    'unit' => '',
+                    'volume_display' => implode(' + ', $volumeParts),
+                    'trx_count' => $allBucket['trx_count'],
+                    'total_revenue' => $allRev,
+                    'estimated_profit' => $allProfit,
+                    'profit_margin' => $allMargin,
+                ],
+                'branches' => $allBranches,
+                'transactions' => $allBucket['transactions'],
+            ];
+
+            array_unshift($availableUnits, [
+                'key' => 'all',
+                'label' => 'Semua Satuan',
+                'trx_count' => $allBucket['trx_count'],
+            ]);
         }
 
-        $estimatedProfit = 0.0;
-        if ($product && $product->cost_price > 0) {
-            $costQty = $totalQty;
-            if (in_array(strtolower($product->price_unit), ['gram', 'g']) && $unit === 'kg') {
-                $costQty = $totalQty * 1000;
-            } elseif (in_array(strtolower($unit), ['gram', 'g']) && strtolower($product->price_unit) === 'kg') {
-                $costQty = $totalQty / 1000;
-            }
-            $totalCost = $costQty * (float) $product->cost_price;
-            $estimatedProfit = max(0, $totalRevenue - $totalCost);
+        $requestedUnit = strtolower(trim((string) $request->query('unit', '')));
+        $defaultUnit = ($requestedUnit !== '' && isset($unitViews[$requestedUnit]))
+            ? $requestedUnit
+            : ($isMultiUnit ? 'all' : ($firstKey ?? 'empty'));
+
+        if (!isset($unitViews[$defaultUnit])) {
+            $fallbackProd = $productVariants->first();
+            $unitViews['empty'] = [
+                'unit_group' => 'empty',
+                'label' => '-',
+                'product' => $formatProductPayload($fallbackProd, $productName, $fallbackProd?->price_unit ?? 'pcs'),
+                'metrics' => [
+                    'total_qty' => 0,
+                    'unit' => $fallbackProd?->price_unit ?? 'pcs',
+                    'volume_display' => '0 ' . ($fallbackProd?->price_unit ?? 'pcs'),
+                    'trx_count' => 0,
+                    'total_revenue' => 0,
+                    'estimated_profit' => 0,
+                    'profit_margin' => 0,
+                ],
+                'branches' => [],
+                'transactions' => [],
+            ];
+            $defaultUnit = 'empty';
         }
+
+        $activeView = $unitViews[$defaultUnit];
 
         return response()->json([
             'success' => true,
             'period_label' => $periodLabel,
-            'product' => [
-                'id' => $product ? $product->id : null,
-                'name' => $product ? $product->name : $productName,
-                'sku' => $product ? $product->sku : '-',
-                'category' => $product ? $product->category : 'Umum',
-                'stock' => $product ? (float) $product->stock : 0,
-                'price_unit' => $product ? $product->price_unit : $unit,
-                'selling_price' => $product ? (float) $product->selling_price : 0,
-                'cost_price' => $product ? (float) $product->cost_price : 0,
-                'image_path' => $product && $product->image_path ? asset('storage/' . $product->image_path) : null,
-            ],
-            'metrics' => [
-                'total_qty' => $totalQty,
-                'unit' => $unit,
-                'trx_count' => $transactionCount,
-                'total_revenue' => $totalRevenue,
-                'estimated_profit' => $estimatedProfit,
-                'profit_margin' => $totalRevenue > 0 ? round(($estimatedProfit / $totalRevenue) * 100, 1) : 0,
-            ],
-            'branches' => array_values($branchBreakdown),
-            'transactions' => $transactionList,
+            'has_multi_units' => $isMultiUnit,
+            'default_unit' => $defaultUnit,
+            'available_units' => $availableUnits,
+            'unit_views' => $unitViews,
+            'product' => $activeView['product'],
+            'metrics' => $activeView['metrics'],
+            'branches' => $activeView['branches'],
+            'transactions' => $activeView['transactions'],
         ]);
     }
 
@@ -2350,13 +2875,12 @@ class DashboardController extends Controller
                     ->whereBetween('created_at', [$comparisonStart, $comparisonEnd])
                     ->first();
 
-                $activeExpenses = $isChannelFiltered
-                    ? 0.0
-                    : (float) $expenseQuery()->whereBetween('created_at', [$start, $end])->sum('amount');
+                $aiBranchCount = max(1, \App\Models\User::where('role', 'kasir')->whereNotNull('branch')->where('branch', '<>', '')->distinct('branch')->count('branch'));
+                $activeOverhead = $this->calculatePeriodOverhead($start, $end, $selectedBranch, $selectedChannel, $aiBranchCount);
+                $compOverhead = $this->calculatePeriodOverhead($comparisonStart, $comparisonEnd, $selectedBranch, $selectedChannel, $aiBranchCount);
 
-                $comparisonExpenses = $isChannelFiltered
-                    ? 0.0
-                    : (float) $expenseQuery()->whereBetween('created_at', [$comparisonStart, $comparisonEnd])->sum('amount');
+                $activeExpenses = $activeOverhead['total_expenses'];
+                $comparisonExpenses = $compOverhead['total_expenses'];
 
                 $activeRevenue = (float) ($activeStats->omset ?? 0);
                 $activeGrossProfit = (float) ($activeStats->gross_profit ?? 0);
@@ -2400,7 +2924,8 @@ class DashboardController extends Controller
                 $bestSellersList = $this->getBestSellers($transactions, 5);
                 $bestSellersStr = '';
                 foreach ($bestSellersList as $bs) {
-                    $bestSellersStr .= "- {$bs['name']}: " . number_format($bs['qty'], 2) . " {$bs['unit']} (dalam {$bs['count']} transaksi)\n";
+                    $volText = !empty($bs['qty_display']) ? $bs['qty_display'] : (number_format($bs['qty'], 2) . ' ' . $bs['unit']);
+                    $bestSellersStr .= "- {$bs['name']}: {$volText} (dalam {$bs['count']} transaksi)\n";
                 }
                 if (empty($bestSellersStr)) {
                     $bestSellersStr = "Tidak ada penjualan pada periode ini.\n";
@@ -2441,7 +2966,10 @@ class DashboardController extends Controller
                         . "- Gross Profit Margin: {$grossMargin}%\n"
                         . "- Profit Bersih: Rp " . number_format($activeProfit, 0, ',', '.') . " (" . number_format($profitGrowthPercent, 1) . "% {$comparisonLabel})\n"
                         . "- Net Profit Margin: {$netMargin}%\n"
-                        . "- Pengeluaran: Rp " . number_format($activeExpenses, 0, ',', '.') . " (" . number_format($expenseGrowthPercent, 1) . "% {$comparisonLabel})\n"
+                        . "- Pengeluaran Total: Rp " . number_format($activeExpenses, 0, ',', '.')
+                        . " (Kasir Harian: Rp " . number_format($activeOverhead['cashier'], 0, ',', '.')
+                        . ", Biaya Tetap Sewa/Gaji Prorata: Rp " . number_format($activeOverhead['fixed'], 0, ',', '.')
+                        . ", Komisi B2B: Rp " . number_format($activeOverhead['commission'], 0, ',', '.') . ") (" . number_format($expenseGrowthPercent, 1) . "% {$comparisonLabel})\n"
                         . "- Rasio Beban Pengeluaran (OER): {$oer}%\n"
                         . "- Jumlah Transaksi: " . number_format($activeTransactionsCount) . " Trx\n"
                         . "- Rata-rata Nilai Belanja (AOV): Rp " . number_format($activeAov, 0, ',', '.') . "\n"

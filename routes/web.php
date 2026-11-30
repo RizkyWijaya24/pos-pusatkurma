@@ -57,6 +57,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/stock-request', [\App\Http\Controllers\StockTransferController::class, 'kasirRequestPage'])->name('stock-request');
         Route::post('/stock-request', [\App\Http\Controllers\StockTransferController::class, 'kasirRequestStore'])->name('stock-request.store');
         Route::post('/stock-request/{stockTransfer}/cancel', [\App\Http\Controllers\StockTransferController::class, 'cancel'])->name('stock-request.cancel');
+
+        // ── Kasir: Member & Loyalty (WA-First) ──────────────────
+        Route::get('/members/search', [\App\Http\Controllers\MemberController::class, 'search'])->name('members.search');
+        Route::post('/members/quick-store', [\App\Http\Controllers\MemberController::class, 'quickStore'])->name('members.quick-store');
     });
 
     // Admin routes (Accessible by admin and owner)
@@ -175,6 +179,17 @@ Route::middleware('auth')->group(function () {
         Route::post('/affiliates/{affiliate}/payout', [\App\Http\Controllers\Admin\AffiliateController::class, 'payout'])->name('affiliates.payout');
         Route::get('/affiliates/{affiliate}/ledger', [\App\Http\Controllers\Admin\AffiliateController::class, 'ledger'])->name('affiliates.ledger');
         Route::delete('/affiliates/{affiliate}', [\App\Http\Controllers\Admin\AffiliateController::class, 'destroy'])->name('affiliates.destroy');
+
+        // ── Manajemen Member & Program Loyalty ───────────────────
+        Route::get('/members', [\App\Http\Controllers\MemberController::class, 'index'])->name('members.index');
+        Route::post('/members', [\App\Http\Controllers\MemberController::class, 'store'])->name('members.store');
+        Route::post('/members/merge', [\App\Http\Controllers\MemberController::class, 'merge'])->name('members.merge');
+        Route::get('/members/{member}', [\App\Http\Controllers\MemberController::class, 'show'])->name('members.show');
+        Route::put('/members/{member}', [\App\Http\Controllers\MemberController::class, 'update'])->name('members.update');
+        Route::post('/members/{member}/adjust-points', [\App\Http\Controllers\MemberController::class, 'adjustPoints'])->name('members.adjust-points');
+
+        Route::get('/loyalty-settings', [\App\Http\Controllers\LoyaltySettingController::class, 'edit'])->name('loyalty-settings.edit');
+        Route::put('/loyalty-settings', [\App\Http\Controllers\LoyaltySettingController::class, 'update'])->name('loyalty-settings.update');
     });
 
 
@@ -214,6 +229,13 @@ Route::middleware('auth')->group(function () {
         Route::post('/system-repair/run', [\App\Http\Controllers\SystemRepairController::class, 'run'])->name('system-repair.run');
         Route::post('/system-repair/clear-logs', [\App\Http\Controllers\SystemRepairController::class, 'clearLogs'])->name('system-repair.clear-logs');
         Route::post('/system-repair/rescue-key', [\App\Http\Controllers\SystemRepairController::class, 'generateRescueKey'])->name('system-repair.rescue-key');
+
+        // ── Owner/Admin: Biaya Tetap, Sewa & Gaji Karyawan ──────
+        Route::get('/fixed-expenses', [\App\Http\Controllers\FixedExpenseController::class, 'index'])->name('fixed-expenses.index');
+        Route::post('/fixed-expenses', [\App\Http\Controllers\FixedExpenseController::class, 'store'])->name('fixed-expenses.store');
+        Route::put('/fixed-expenses/{fixedExpense}', [\App\Http\Controllers\FixedExpenseController::class, 'update'])->name('fixed-expenses.update');
+        Route::post('/fixed-expenses/{fixedExpense}/toggle', [\App\Http\Controllers\FixedExpenseController::class, 'toggle'])->name('fixed-expenses.toggle');
+        Route::delete('/fixed-expenses/{fixedExpense}', [\App\Http\Controllers\FixedExpenseController::class, 'destroy'])->name('fixed-expenses.destroy');
     });
 
     Route::post('/leave-impersonate', [\App\Http\Controllers\CashierController::class, 'leaveImpersonate'])->name('admin.impersonate.leave');

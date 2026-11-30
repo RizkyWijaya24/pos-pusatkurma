@@ -479,6 +479,19 @@
         productDetailLoading: false,
         productDetailData: null,
         productDetailError: '',
+        selectedDetailUnit: 'all',
+        get activeProductDetailView() {
+            if (!this.productDetailData) return null;
+            if (this.productDetailData.unit_views && this.productDetailData.unit_views[this.selectedDetailUnit]) {
+                return this.productDetailData.unit_views[this.selectedDetailUnit];
+            }
+            return {
+                product: this.productDetailData.product,
+                metrics: this.productDetailData.metrics,
+                branches: this.productDetailData.branches || [],
+                transactions: this.productDetailData.transactions || []
+            };
+        },
         showAllBestSellersModal: false,
         allBestSellersLoading: false,
         allBestSellersData: [],
@@ -486,11 +499,12 @@
         allBestSellersPeriodLabel: '',
         allBestSellersLimit: 20,
         allBestSellersSearch: '',
-        openBestSellerDetail(productName, periodType = 'harian') {
+        openBestSellerDetail(productName, periodType = 'harian', preferredUnit = '') {
             this.showProductDetailModal = true;
             this.productDetailLoading = true;
             this.productDetailError = '';
             this.productDetailData = null;
+            this.selectedDetailUnit = preferredUnit || 'all';
 
             const urlParams = new URLSearchParams(window.location.search);
             urlParams.set('name', productName);
@@ -504,6 +518,9 @@
                 .then(data => {
                     if (data.success) {
                         this.productDetailData = data;
+                        this.selectedDetailUnit = (preferredUnit && data.unit_views && data.unit_views[preferredUnit])
+                            ? preferredUnit
+                            : (data.default_unit || 'all');
                     } else {
                         throw new Error(data.message || 'Gagal memuat data produk.');
                     }
@@ -797,7 +814,23 @@
                     </div>
                     <h3 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight mt-0.5 whitespace-nowrap" x-text="formatRupiah({{ (int) $activeProfit }})">Rp {{ number_format($activeProfit, 0, ',', '.') }}</h3>
                     @if($isChannelFiltered)
-                        <p class="text-[10px] text-teal-700/80 font-semibold">Laba kotor saluran (belum dipotong beban cabang)</p>
+                        <p class="text-[10px] text-teal-700/80 font-semibold">Laba kotor saluran {{ $activeOverhead['commission'] > 0 ? 'dikurangi komisi B2B ' : '' }}(belum dipotong sewa/gaji cabang)</p>
+                    @else
+                        <div class="mt-1.5 pt-1.5 border-t border-teal-200/60 flex flex-col gap-0.5 text-[10px] font-bold">
+                            <div class="flex justify-between text-slate-500">
+                                <span>Laba Kotor Produk:</span>
+                                <span class="text-slate-700">Rp {{ number_format($activeGrossProfit, 0, ',', '.') }}</span>
+                            </div>
+                            <div class="flex justify-between text-slate-500">
+                                <span>Total Beban (Kasir+Tetap{{ $activeOverhead['commission'] > 0 ? '+Komisi' : '' }}):</span>
+                                <span class="text-rose-600">-Rp {{ number_format($activeExpenses, 0, ',', '.') }}</span>
+                            </div>
+                            @if(!$activeOverhead['has_fixed_expenses'])
+                                <a href="{{ route('owner.fixed-expenses.index') }}" @click.stop class="mt-0.5 inline-flex items-center gap-1 text-[10px] font-extrabold text-amber-700 hover:text-amber-900 underline">
+                                    Biaya sewa/gaji belum diisi &rarr; Atur sekarang
+                                </a>
+                            @endif
+                        </div>
                     @endif
                     <div class="flex items-center gap-1 text-[11px] font-extrabold {{ $profitGrowthPercent >= 0 ? 'text-teal-600' : 'text-rose-600' }} mt-1">
                         @if($profitGrowthPercent > 0)
@@ -872,8 +905,32 @@
                     <span class="text-[10px] font-black text-amber-700 uppercase tracking-widest pr-10">Total Pengeluaran</span>
                     <h3 class="text-2xl sm:text-3xl font-black text-slate-800 leading-tight mt-0.5 whitespace-nowrap" x-text="formatRupiah({{ (int) $activeExpenses }})">Rp {{ number_format($activeExpenses, 0, ',', '.') }}</h3>
                     @if($isChannelFiltered)
-                        <p class="text-[10px] text-amber-800/80 font-semibold mt-1">Beban operasional tercatat per cabang (pilih Semua Saluran)</p>
+                        <p class="text-[10px] text-amber-800/80 font-semibold mt-1">
+                            @if($activeOverhead['commission'] > 0)
+                                Komisi B2B Saluran: Rp {{ number_format($activeOverhead['commission'], 0, ',', '.') }}.
+                            @endif
+                            Beban sewa/gaji cabang tampil saat pilih Semua Saluran.
+                        </p>
                     @else
+                    <div class="mt-1.5 pt-1.5 border-t border-amber-200/70 flex flex-col gap-0.5 text-[10px] font-bold">
+                        <div class="flex justify-between text-amber-900/75">
+                            <span>Kasir Harian:</span>
+                            <span>Rp {{ number_format($activeOverhead['cashier'], 0, ',', '.') }}</span>
+                        </div>
+                        <div class="flex justify-between text-amber-900/75">
+                            <span>Sewa/Gaji (Prorata):</span>
+                            <span>
+                                Rp {{ number_format($activeOverhead['fixed'], 0, ',', '.') }}
+                                <a href="{{ route('owner.fixed-expenses.index') }}" @click.stop class="ml-1 text-emerald-800 underline font-extrabold hover:text-emerald-950">Atur</a>
+                            </span>
+                        </div>
+                        @if($activeOverhead['commission'] > 0)
+                        <div class="flex justify-between text-amber-900/75">
+                            <span>Komisi B2B:</span>
+                            <span>Rp {{ number_format($activeOverhead['commission'], 0, ',', '.') }}</span>
+                        </div>
+                        @endif
+                    </div>
                     <div class="flex items-center gap-1 text-[11px] font-extrabold {{ $expenseGrowthPercent >= 0 ? 'text-rose-600' : 'text-emerald-600' }} mt-1">
                         @if($expenseGrowthPercent > 0)
                             <svg class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor">
@@ -1177,6 +1234,56 @@
         </div>
         @endif
 
+        @if(!empty($memberAnalytics) && ($memberAnalytics['table_ready'] ?? false))
+        <!-- 1.8. ROW: Ringkasan Member & Program Loyalty -->
+        <div class="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex flex-col gap-4">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                <div>
+                    <h4 class="font-extrabold text-slate-800 text-sm leading-tight">Performa Member &amp; Poin Loyalty ({{ $filterLabel ?? 'Periode Ini' }})</h4>
+                    <p class="text-xs text-slate-400 font-medium mt-0.5">Kontribusi belanja member lintas cabang, liabilitas poin beredar, dan penukaran poin</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <a href="{{ route('admin.members.index') }}" class="text-[11px] font-extrabold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl transition">
+                        Kelola Member
+                    </a>
+                    <a href="{{ route('admin.loyalty-settings.edit') }}" class="text-[11px] font-extrabold bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 px-3 py-1.5 rounded-xl transition">
+                        Aturan Poin
+                    </a>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-100 flex flex-col gap-1">
+                    <span class="text-[10px] font-extrabold text-emerald-700 uppercase">Member Aktif</span>
+                    <span class="text-xl font-black text-slate-900">{{ number_format($memberAnalytics['total_members'] ?? 0) }}</span>
+                    <span class="text-[11px] font-semibold text-slate-500">
+                        {{ number_format($memberAnalytics['retail_members'] ?? 0) }} Retail &bull; {{ number_format($memberAnalytics['reseller_members'] ?? 0) }} Reseller
+                    </span>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex flex-col gap-1">
+                    <span class="text-[10px] font-extrabold text-slate-500 uppercase">Belanja Member Periode</span>
+                    <span class="text-xl font-black text-slate-900">Rp {{ number_format($memberAnalytics['period_member_revenue'] ?? 0, 0, ',', '.') }}</span>
+                    <span class="text-[11px] font-semibold text-slate-500">{{ number_format($memberAnalytics['period_member_trx'] ?? 0) }} Transaksi Member</span>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-100 flex flex-col gap-1">
+                    <span class="text-[10px] font-extrabold text-amber-700 uppercase">Liabilitas Poin Beredar</span>
+                    <span class="text-xl font-black text-amber-900">{{ number_format($memberAnalytics['points_liability'] ?? 0, 0, ',', '.') }} pt</span>
+                    <span class="text-[11px] font-semibold text-amber-700">Total saldo aktif retail</span>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-teal-50/70 border border-teal-100 flex flex-col gap-1">
+                    <span class="text-[10px] font-extrabold text-teal-700 uppercase">Mutasi Poin Periode</span>
+                    <span class="text-sm font-black text-emerald-700">+{{ number_format($memberAnalytics['period_points_earned'] ?? 0, 0, ',', '.') }} Terbit</span>
+                    <span class="text-[11px] font-bold text-rose-600">
+                        -{{ number_format($memberAnalytics['period_points_redeemed'] ?? 0, 0, ',', '.') }} Ditukar (Rp {{ number_format($memberAnalytics['period_points_discount'] ?? 0, 0, ',', '.') }})
+                    </span>
+                </div>
+            </div>
+        </div>
+        @endif
+
         <!-- 2. MIDDLE ROW: Sales Trends Bar Graph & Low Stock Table -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
             
@@ -1343,7 +1450,12 @@
                                 <!-- Product Info -->
                                 <div class="min-w-0">
                                     <h5 class="font-bold text-xs text-slate-800 truncate group-hover:text-amber-800 transition" title="{{ $item['name'] }}">{{ $item['name'] }}</h5>
-                                    <span class="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider block mt-0.5">{{ $item['category'] ?? 'Umum' }}</span>
+                                    <div class="flex items-center gap-1.5 mt-0.5">
+                                        <span class="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">{{ $item['category'] ?? 'Umum' }}</span>
+                                        @if(!empty($item['has_multi_units']))
+                                            <span class="text-[8px] font-black bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded">MULTI-SATUAN</span>
+                                        @endif
+                                    </div>
                                 </div>
                             </div>
 
@@ -1353,7 +1465,7 @@
                                     {{ $item['count'] }}x Transaksi
                                 </span>
                                 <span class="text-[10px] text-slate-400 font-bold">
-                                    Total: {{ rtrim(rtrim(number_format($item['qty'], 2, ',', '.'), '0'), ',') }} {{ $item['unit'] }}
+                                    Total: {{ $item['qty_display'] ?? (rtrim(rtrim(number_format($item['qty'], 2, ',', '.'), '0'), ',') . ' ' . $item['unit']) }}
                                 </span>
                                 <span class="text-[9px] font-extrabold text-amber-700 opacity-0 group-hover:opacity-100 transition duration-150 flex items-center gap-0.5">
                                     Lihat Detail &rarr;
@@ -1424,7 +1536,12 @@
                                 <!-- Product Info -->
                                 <div class="min-w-0">
                                     <h5 class="font-bold text-xs text-slate-800 truncate group-hover:text-emerald-800 transition" title="{{ $item['name'] }}">{{ $item['name'] }}</h5>
-                                    <span class="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider block mt-0.5">{{ $item['category'] ?? 'Umum' }}</span>
+                                    <div class="flex items-center gap-1.5 mt-0.5">
+                                        <span class="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">{{ $item['category'] ?? 'Umum' }}</span>
+                                        @if(!empty($item['has_multi_units']))
+                                            <span class="text-[8px] font-black bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">MULTI-SATUAN</span>
+                                        @endif
+                                    </div>
                                 </div>
                             </div>
 
@@ -1434,7 +1551,7 @@
                                     {{ $item['count'] }}x Transaksi
                                 </span>
                                 <span class="text-[10px] text-slate-400 font-bold">
-                                    Total: {{ rtrim(rtrim(number_format($item['qty'], 2, ',', '.'), '0'), ',') }} {{ $item['unit'] }}
+                                    Total: {{ $item['qty_display'] ?? (rtrim(rtrim(number_format($item['qty'], 2, ',', '.'), '0'), ',') . ' ' . $item['unit']) }}
                                 </span>
                                 <span class="text-[9px] font-extrabold text-emerald-700 opacity-0 group-hover:opacity-100 transition duration-150 flex items-center gap-0.5">
                                     Lihat Detail &rarr;
@@ -1505,7 +1622,12 @@
                                 <!-- Product Info -->
                                 <div class="min-w-0">
                                     <h5 class="font-bold text-xs text-slate-800 truncate group-hover:text-teal-800 transition" title="{{ $item['name'] }}">{{ $item['name'] }}</h5>
-                                    <span class="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider block mt-0.5">{{ $item['category'] ?? 'Umum' }}</span>
+                                    <div class="flex items-center gap-1.5 mt-0.5">
+                                        <span class="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">{{ $item['category'] ?? 'Umum' }}</span>
+                                        @if(!empty($item['has_multi_units']))
+                                            <span class="text-[8px] font-black bg-teal-100 text-teal-800 px-1.5 py-0.2 rounded">MULTI-SATUAN</span>
+                                        @endif
+                                    </div>
                                 </div>
                             </div>
 
@@ -1515,7 +1637,7 @@
                                     {{ $item['count'] }}x Transaksi
                                 </span>
                                 <span class="text-[10px] text-slate-400 font-bold">
-                                    Total: {{ rtrim(rtrim(number_format($item['qty'], 2, ',', '.'), '0'), ',') }} {{ $item['unit'] }}
+                                    Total: {{ $item['qty_display'] ?? (rtrim(rtrim(number_format($item['qty'], 2, ',', '.'), '0'), ',') . ' ' . $item['unit']) }}
                                 </span>
                                 <span class="text-[9px] font-extrabold text-teal-700 opacity-0 group-hover:opacity-100 transition duration-150 flex items-center gap-0.5">
                                     Lihat Detail &rarr;
@@ -2065,29 +2187,71 @@
                     </template>
 
                     <!-- Loaded Content -->
-                    <template x-if="productDetailData && !productDetailLoading">
+                    <template x-if="productDetailData && !productDetailLoading && activeProductDetailView">
                         <div class="space-y-6">
+                            <!-- Unit Switcher Bar (when product sold across multiple units e.g. Dus & Gram/Kg) -->
+                            <template x-if="productDetailData.available_units && productDetailData.available_units.length > 1">
+                                <div class="p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                    <div class="text-xs font-extrabold text-amber-900">
+                                        Pilih Satuan Varian Produk:
+                                        <span class="block text-[10px] font-semibold text-amber-700 mt-0.5">Omset, Laba, Margin, Stok &amp; Harga menyesuaikan satuan yang dipilih</span>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <template x-for="u in productDetailData.available_units" :key="u.key">
+                                            <button type="button"
+                                                    @click="selectedDetailUnit = u.key"
+                                                    :class="selectedDetailUnit === u.key
+                                                        ? 'bg-emerald-800 text-white border-emerald-900 shadow-sm'
+                                                        : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100/60'"
+                                                    class="px-3 py-1.5 rounded-xl border text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer">
+                                                <span x-text="u.label"></span>
+                                                <span class="px-1.5 py-0.5 rounded-full text-[10px]"
+                                                      :class="selectedDetailUnit === u.key ? 'bg-emerald-700 text-emerald-100' : 'bg-slate-100 text-slate-600'"
+                                                      x-text="u.trx_count + 'x'"></span>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+
                             <!-- Product Profile Card -->
                             <div class="p-5 rounded-3xl bg-slate-50 border border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                                 <div class="flex items-center gap-4">
-                                    <template x-if="productDetailData.product.image_path">
-                                        <img :src="productDetailData.product.image_path" class="w-16 h-16 object-cover rounded-2xl border border-slate-200 shadow-sm shrink-0" alt="Foto">
+                                    <template x-if="activeProductDetailView.product.image_path">
+                                        <img :src="activeProductDetailView.product.image_path" class="w-16 h-16 object-cover rounded-2xl border border-slate-200 shadow-sm shrink-0" alt="Foto">
                                     </template>
-                                    <template x-if="!productDetailData.product.image_path">
-                                        <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-800 font-black text-lg flex items-center justify-center shrink-0 border border-emerald-200 shadow-sm" x-text="productDetailData.product.name.substring(0, 2).toUpperCase()"></div>
+                                    <template x-if="!activeProductDetailView.product.image_path">
+                                        <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-800 font-black text-lg flex items-center justify-center shrink-0 border border-emerald-200 shadow-sm" x-text="activeProductDetailView.product.name.substring(0, 2).toUpperCase()"></div>
                                     </template>
                                     <div>
-                                        <h4 class="text-base font-black text-slate-800" x-text="productDetailData.product.name"></h4>
+                                        <h4 class="text-base font-black text-slate-800" x-text="activeProductDetailView.product.name"></h4>
                                         <div class="flex flex-wrap items-center gap-2 mt-1">
-                                            <span class="text-[10px] font-black bg-slate-200 text-slate-700 px-2 py-0.5 rounded-lg" x-text="'SKU: ' + productDetailData.product.sku"></span>
-                                            <span class="text-[10px] font-black bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-lg" x-text="'Kategori: ' + productDetailData.product.category"></span>
-                                            <span class="text-[10px] font-extrabold text-slate-500" x-text="'Stok Saat Ini: ' + productDetailData.product.stock + ' ' + productDetailData.product.price_unit"></span>
+                                            <template x-if="!(selectedDetailUnit === 'all' && productDetailData.has_multi_units)">
+                                                <span class="text-[10px] font-black bg-slate-200 text-slate-700 px-2 py-0.5 rounded-lg" x-text="'SKU: ' + activeProductDetailView.product.sku"></span>
+                                            </template>
+                                            <span class="text-[10px] font-black bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-lg" x-text="'Kategori: ' + activeProductDetailView.product.category"></span>
+                                            <template x-if="!(selectedDetailUnit === 'all' && productDetailData.has_multi_units)">
+                                                <span class="text-[10px] font-extrabold text-slate-500" x-text="'Stok Saat Ini: ' + activeProductDetailView.product.stock + ' ' + activeProductDetailView.product.price_unit"></span>
+                                            </template>
+                                            <template x-if="selectedDetailUnit === 'all' && productDetailData.has_multi_units">
+                                                <span class="text-[10px] font-extrabold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-lg">Pilih satuan di atas untuk rincian SKU &amp; Stok</span>
+                                            </template>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="text-left sm:text-right shrink-0">
-                                    <span class="text-[10px] font-bold text-slate-400 block uppercase">Harga Jual Satuan</span>
-                                    <span class="text-base font-black text-slate-900" x-text="'Rp ' + Number(productDetailData.product.selling_price).toLocaleString('id-ID')"></span>
+                                    <template x-if="!(selectedDetailUnit === 'all' && productDetailData.has_multi_units)">
+                                        <div>
+                                            <span class="text-[10px] font-bold text-slate-400 block uppercase" x-text="'Harga Jual / ' + activeProductDetailView.product.price_unit"></span>
+                                            <span class="text-base font-black text-slate-900" x-text="'Rp ' + Math.round(Number(activeProductDetailView.product.selling_price || 0)).toLocaleString('id-ID')"></span>
+                                        </div>
+                                    </template>
+                                    <template x-if="selectedDetailUnit === 'all' && productDetailData.has_multi_units">
+                                        <div>
+                                            <span class="text-[10px] font-bold text-slate-400 block uppercase">Mode Ringkasan</span>
+                                            <span class="text-xs font-black text-amber-800">Multi-Satuan</span>
+                                        </div>
+                                    </template>
                                 </div>
                             </div>
 
@@ -2095,35 +2259,35 @@
                             <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
                                 <div class="p-4 rounded-2xl bg-amber-50 border border-amber-100 flex flex-col gap-1">
                                     <span class="text-[10px] font-black text-amber-700 uppercase tracking-wider">Volume Terjual</span>
-                                    <span class="text-xl font-black text-amber-900" x-text="formatQty(productDetailData.metrics.total_qty) + ' ' + productDetailData.metrics.unit"></span>
+                                    <span class="text-lg font-black text-amber-900 leading-tight" x-text="activeProductDetailView.metrics.volume_display || (formatQty(activeProductDetailView.metrics.total_qty) + ' ' + activeProductDetailView.metrics.unit)"></span>
                                     <span class="text-[10px] font-bold text-amber-700">Total volume produk</span>
                                 </div>
                                 <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-100 flex flex-col gap-1">
                                     <span class="text-[10px] font-black text-emerald-700 uppercase tracking-wider">Total Transaksi</span>
-                                    <span class="text-xl font-black text-emerald-900" x-text="productDetailData.metrics.trx_count + 'x Transaksi'"></span>
+                                    <span class="text-xl font-black text-emerald-900" x-text="activeProductDetailView.metrics.trx_count + 'x Transaksi'"></span>
                                     <span class="text-[10px] font-bold text-emerald-700">Frekuensi belanja</span>
                                 </div>
                                 <div class="p-4 rounded-2xl bg-teal-50 border border-teal-100 flex flex-col gap-1">
                                     <span class="text-[10px] font-black text-teal-700 uppercase tracking-wider">Omset Produk</span>
-                                    <span class="text-base font-black text-teal-900" x-text="'Rp ' + Number(productDetailData.metrics.total_revenue).toLocaleString('id-ID')"></span>
+                                    <span class="text-base font-black text-teal-900" x-text="'Rp ' + Math.round(Number(activeProductDetailView.metrics.total_revenue || 0)).toLocaleString('id-ID')"></span>
                                     <span class="text-[10px] font-bold text-teal-700">Kontribusi penjualan</span>
                                 </div>
                                 <div class="p-4 rounded-2xl bg-indigo-50 border border-indigo-100 flex flex-col gap-1">
                                     <span class="text-[10px] font-black text-indigo-700 uppercase tracking-wider">Estimasi Laba</span>
-                                    <span class="text-base font-black text-indigo-900" x-text="'Rp ' + Number(productDetailData.metrics.estimated_profit).toLocaleString('id-ID')"></span>
-                                    <span class="text-[10px] font-bold text-indigo-700" x-text="'Margin: ' + productDetailData.metrics.profit_margin + '%'"></span>
+                                    <span class="text-base font-black text-indigo-900" x-text="'Rp ' + Math.round(Number(activeProductDetailView.metrics.estimated_profit || 0)).toLocaleString('id-ID')"></span>
+                                    <span class="text-[10px] font-bold text-indigo-700" x-text="'Margin: ' + activeProductDetailView.metrics.profit_margin + '%'"></span>
                                 </div>
                             </div>
 
                             <!-- Branch Breakdown (if multiple branches) -->
-                            <template x-if="productDetailData.branches && productDetailData.branches.length > 1">
+                            <template x-if="activeProductDetailView.branches && activeProductDetailView.branches.length > 1">
                                 <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-2">
                                     <h5 class="text-xs font-black text-slate-800">Distribusi Penjualan per Cabang:</h5>
                                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        <template x-for="b in productDetailData.branches" :key="b.branch">
+                                        <template x-for="b in activeProductDetailView.branches" :key="b.branch">
                                             <div class="p-2.5 rounded-xl bg-white border border-slate-100 flex justify-between items-center text-xs">
                                                 <span class="font-bold text-slate-700" x-text="b.branch"></span>
-                                                <span class="font-black text-slate-900" x-text="formatQty(b.qty) + ' ' + b.unit + ' (' + b.trx_count + 'x)'"></span>
+                                                <span class="font-black text-slate-900" x-text="(b.qty_display || (formatQty(b.qty) + ' ' + b.unit)) + ' (' + b.trx_count + 'x)'"></span>
                                             </div>
                                         </template>
                                     </div>
@@ -2134,7 +2298,7 @@
                             <div class="space-y-3">
                                 <div class="flex justify-between items-center">
                                     <h5 class="text-xs font-black text-slate-800 uppercase tracking-wider">Riwayat Transaksi Penjualan Produk Ini</h5>
-                                    <span class="text-[10px] font-bold text-slate-400" x-text="'Menampilkan ' + (productDetailData.transactions ? productDetailData.transactions.length : 0) + ' transaksi terbaru'"></span>
+                                    <span class="text-[10px] font-bold text-slate-400" x-text="'Menampilkan ' + (activeProductDetailView.transactions ? activeProductDetailView.transactions.length : 0) + ' transaksi terbaru'"></span>
                                 </div>
 
                                 <div class="overflow-x-auto border border-slate-100 rounded-2xl">
@@ -2150,7 +2314,7 @@
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-slate-100 font-semibold text-slate-700">
-                                            <template x-for="trx in productDetailData.transactions" :key="trx.id">
+                                            <template x-for="trx in activeProductDetailView.transactions" :key="trx.id + '-' + selectedDetailUnit">
                                                 <tr class="hover:bg-slate-50 transition">
                                                     <td class="py-2 px-3 text-slate-500 whitespace-nowrap" x-text="trx.created_at"></td>
                                                     <td class="py-2 px-3 font-mono font-bold text-slate-800 whitespace-nowrap" x-text="trx.transaction_code"></td>
@@ -2158,14 +2322,14 @@
                                                         <span class="block text-slate-800 font-bold" x-text="trx.branch"></span>
                                                         <span class="text-[10px] text-slate-400" x-text="'Kasir: ' + trx.cashier"></span>
                                                     </td>
-                                                    <td class="py-2 px-3 text-center font-black text-amber-800 whitespace-nowrap" x-text="formatQty(trx.qty) + ' ' + trx.unit"></td>
-                                                    <td class="py-2 px-3 text-right font-black text-slate-900 whitespace-nowrap" x-text="'Rp ' + Number(trx.line_total).toLocaleString('id-ID')"></td>
+                                                    <td class="py-2 px-3 text-center font-black text-amber-800 whitespace-nowrap" x-text="trx.qty_display || (formatQty(trx.qty) + ' ' + trx.unit)"></td>
+                                                    <td class="py-2 px-3 text-right font-black text-slate-900 whitespace-nowrap" x-text="'Rp ' + Math.round(Number(trx.line_total || 0)).toLocaleString('id-ID')"></td>
                                                     <td class="py-2 px-3 text-center whitespace-nowrap">
                                                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700" x-text="trx.payment_method"></span>
                                                     </td>
                                                 </tr>
                                             </template>
-                                            <template x-if="!productDetailData.transactions || productDetailData.transactions.length === 0">
+                                            <template x-if="!activeProductDetailView.transactions || activeProductDetailView.transactions.length === 0">
                                                 <tr>
                                                     <td colspan="6" class="py-6 text-center text-slate-400 font-bold">Tidak ada riwayat transaksi pada rentang filter ini.</td>
                                                 </tr>
@@ -2299,15 +2463,15 @@
                                                     </template>
                                                     <div>
                                                         <span class="font-extrabold text-slate-800 block" x-text="item.name"></span>
-                                                        <span class="text-[9px] text-slate-400 font-bold" x-text="'SKU: ' + (item.sku || '-')"></span>
+                                                        <span class="text-[9px] text-slate-400 font-bold" x-text="item.has_multi_units ? 'Multi-Satuan (Klik Detail)' : ('SKU: ' + (item.sku || '-'))"></span>
                                                     </div>
                                                 </div>
                                             </td>
                                             <td class="py-2.5 px-3 text-slate-500 font-bold" x-text="item.category || 'Umum'"></td>
                                             <td class="py-2.5 px-3 text-center font-black text-emerald-700" x-text="item.count + 'x Transaksi'"></td>
-                                            <td class="py-2.5 px-3 text-right font-black text-slate-900" x-text="formatQty(item.qty) + ' ' + item.unit"></td>
-                                            <td class="py-2.5 px-3 text-right font-black text-slate-800" x-text="'Rp ' + Number(item.estimated_revenue || 0).toLocaleString('id-ID')"></td>
-                                            <td class="py-2.5 px-3 text-right font-black text-teal-700" x-text="'Rp ' + Number(item.estimated_profit || 0).toLocaleString('id-ID')"></td>
+                                            <td class="py-2.5 px-3 text-right font-black text-slate-900" x-text="item.qty_display || (formatQty(item.qty) + ' ' + item.unit)"></td>
+                                            <td class="py-2.5 px-3 text-right font-black text-slate-800" x-text="'Rp ' + Math.round(Number(item.estimated_revenue || 0)).toLocaleString('id-ID')"></td>
+                                            <td class="py-2.5 px-3 text-right font-black text-teal-700" x-text="'Rp ' + Math.round(Number(item.estimated_profit || 0)).toLocaleString('id-ID')"></td>
                                             <td class="py-2.5 px-3 text-center">
                                                 <button type="button" 
                                                         @click="showAllBestSellersModal = false; openBestSellerDetail(item.name, allBestSellersPeriod)" 

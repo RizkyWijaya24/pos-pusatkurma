@@ -53,6 +53,7 @@
         <script type="application/json" id="categories-data">@json($categories)</script>
         <script type="application/json" id="affiliates-data">@json($affiliates)</script>
         <script type="application/json" id="unpaid-dp-data">@json($unpaidDpMapped ?? [])</script>
+        <script type="application/json" id="loyalty-settings-data">@json($loyaltySettings ?? \App\Models\LoyaltySetting::defaultAttributes())</script>
 
         <!-- Alpine.js POS State Definition -->
         <script>
@@ -89,6 +90,16 @@
             dpSettleNote: '',
             isSettlingDp: false,
             settledDpResult: null,
+
+            loyaltySettings: JSON.parse(document.getElementById('loyalty-settings-data')?.textContent || '{}'),
+            memberSearch: '',
+            memberResults: [],
+            isSearchingMember: false,
+            selectedMember: null,
+            redeemPointsInput: '',
+            showQuickMemberModal: false,
+            quickMemberForm: { name: '', phone: '', referral_code: '' },
+            isRegisteringMember: false,
             
             showWaModal: false,
             waNumber: '{{ config('app.whatsapp_report_number', '') }}',
@@ -616,9 +627,13 @@
             },
 
             getItemPrice(item) {
-                if (item.price_tiers && item.price_tiers.length > 0) {
+                const liveProd = this.products.find(p => p.id === item.id) || item;
+                if (this.selectedMember && this.selectedMember.tier === 'reseller' && liveProd.reseller_price && parseFloat(liveProd.reseller_price) > 0) {
+                    return parseFloat(liveProd.reseller_price);
+                }
+                if (liveProd.price_tiers && liveProd.price_tiers.length > 0) {
                     const qty = parseFloat(item.qty) || 0;
-                    const matchingTier = item.price_tiers.find(tier => {
+                    const matchingTier = liveProd.price_tiers.find(tier => {
                         const min = parseFloat(tier.min_qty) || 0;
                         const max = tier.max_qty !== null && tier.max_qty !== '' ? parseFloat(tier.max_qty) : Infinity;
                         return qty >= min && qty <= max;
@@ -627,7 +642,7 @@
                         return parseFloat(matchingTier.price);
                     }
                 }
-                return parseFloat(item.price);
+                return parseFloat(liveProd.price || item.price);
             },
 
             get subtotal() {
@@ -647,8 +662,62 @@
                 return 0; // PPN dihapus
             },
 
+            get maxRedeemablePoints() {
+                const s = this.loyaltySettings || {};
+                if (!s.is_active || !this.selectedMember || this.selectedMember.tier !== 'retail') return 0;
+                const bal = parseInt(this.selectedMember.points_balance || 0, 10);
+                const minPts = parseInt(s.min_points_to_redeem || 0, 10);
+                if (bal < minPts) return 0;
+                const pointVal = Math.max(1, parseInt(s.point_value_idr || 1, 10));
+                const maxPct = parseFloat(s.max_redeem_percent || 50);
+                const maxIdr = Math.floor((this.discountedSubtotal * maxPct) / 100);
+                return Math.max(0, Math.min(bal, Math.floor(maxIdr / pointVal)));
+            },
+
+            get redeemedPointsApplied() {
+                const req = parseInt(this.redeemPointsInput || 0, 10);
+                if (isNaN(req) || req <= 0) return 0;
+                return Math.min(req, this.maxRedeemablePoints);
+            },
+
+            get pointsDiscountAmount() {
+                const pointVal = Math.max(1, parseInt((this.loyaltySettings || {}).point_value_idr || 1, 10));
+                return Math.min(this.discountedSubtotal, this.redeemedPointsApplied * pointVal);
+            },
+
+            get estimatedEarnedPoints() {
+                const s = this.loyaltySettings || {};
+                if (!s.is_active || !this.selectedMember || this.selectedMember.tier !== 'retail') return 0;
+                if (this.selectedAffiliateId && s.exclude_affiliated_transactions !== false) return 0;
+                if (this.discountAmount > 0 && s.exclude_manual_discounted_bill !== false) return 0;
+                if (this.total < parseInt(s.min_transaction_for_earn || 0, 10)) return 0;
+
+                const excludedUnits = Array.isArray(s.exclude_wholesale_units)
+                    ? s.exclude_wholesale_units.map(u => String(u).toLowerCase())
+                    : ['dus', 'karton', 'bal'];
+
+                let eligibleSub = 0;
+                this.cart.forEach(item => {
+                    const liveProd = this.products.find(p => p.id === item.id) || item;
+                    if (liveProd.is_point_eligible === false) return;
+                    const unitLower = String(item.price_unit || '').toLowerCase();
+                    if (excludedUnits.includes(unitLower)) return;
+                    const resolvedPrice = this.getItemPrice(item);
+                    const baseRetailPrice = parseFloat(liveProd.price || item.price || 0);
+                    if (s.exclude_tiered_price_items !== false && resolvedPrice < baseRetailPrice) return;
+                    eligibleSub += Math.round((resolvedPrice * item.qty) / 500) * 500;
+                });
+
+                if (eligibleSub <= 0 || this.subtotal <= 0) return 0;
+                const eligibleShare = eligibleSub / this.subtotal;
+                const netPaid = Math.max(0, Math.floor(eligibleSub - ((this.discountAmount + this.pointsDiscountAmount) * eligibleShare)));
+                const pointVal = Math.max(1, parseInt(s.point_value_idr || 1, 10));
+                return Math.max(0, Math.floor(((netPaid * parseFloat(s.earn_rate_percent || 0)) / 100) / pointVal));
+            },
+
             get total() {
-                return Math.round(this.discountedSubtotal / 500) * 500;
+                const afterManual = Math.round(this.discountedSubtotal / 500) * 500;
+                return Math.max(0, afterManual - this.pointsDiscountAmount);
             },
 
             get changeAmount() {
@@ -756,6 +825,8 @@
                         dp_payment_method: this.paymentMethod === 'DP' ? this.dpPaymentMethod : null,
                         dp_note: this.paymentMethod === 'DP' ? (this.dpNote.trim() || null) : null,
                         affiliate_id: this.selectedAffiliateId || null,
+                        member_id: this.selectedMember ? this.selectedMember.id : null,
+                        points_redeemed: this.redeemedPointsApplied,
                         pax_count: this.paxCount ? parseInt(this.paxCount) : 0,
                         items: this.cart.map(item => ({
                             id: item.id,
@@ -790,12 +861,23 @@
                             customer_phone: data.transaction.customer_phone,
                             total_price: data.transaction.total_price,
                             discount: data.transaction.discount,
+                            points_redeemed: data.transaction.points_redeemed || 0,
+                            points_discount: data.transaction.points_discount || 0,
+                            points_earned: data.transaction.points_earned || 0,
+                            member: data.transaction.member || null,
                             paid_amount: data.transaction.paid_amount,
                             remaining_amount: data.transaction.remaining_amount,
                             cash_in_amount: data.transaction.cash_in_amount,
                             digital_receipt_url: data.transaction.digital_receipt_url,
                             digital_receipt_download_url: data.transaction.digital_receipt_download_url
                         });
+
+                        if (data.transaction.member && this.selectedMember && this.selectedMember.id === data.transaction.member.id) {
+                            this.selectedMember = {
+                                ...this.selectedMember,
+                                points_balance: data.transaction.member.points_balance
+                            };
+                        }
 
                         if (data.transaction.payment_method === 'DP' && data.transaction.payment_status === 'unpaid') {
                             this.unpaidDpTransactions.unshift({
@@ -882,6 +964,10 @@
                 this.waCustomerPhone = '';
                 this.cardDigits = '';
                 this.selectedAffiliateId = '';
+                this.selectedMember = null;
+                this.memberSearch = '';
+                this.memberResults = [];
+                this.redeemPointsInput = '';
                 this.paxCount = '';
                 this.latestTransaction = null;
             },
@@ -1394,6 +1480,80 @@
                 } finally {
                     this.isSettlingDp = false;
                 }
+            },
+
+            async searchMembers() {
+                const q = (this.memberSearch || '').trim();
+                if (q.length < 2) {
+                    this.memberResults = [];
+                    return;
+                }
+                this.isSearchingMember = true;
+                try {
+                    const res = await fetch('/kasir/members/search?q=' + encodeURIComponent(q), {
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        this.memberResults = data.members || [];
+                    }
+                } catch (e) {
+                    console.error(e);
+                } finally {
+                    this.isSearchingMember = false;
+                }
+            },
+
+            selectMember(member) {
+                this.selectedMember = member;
+                this.memberSearch = '';
+                this.memberResults = [];
+                this.redeemPointsInput = '';
+                if (!this.customerName) this.customerName = member.name;
+                if (!this.customerPhone) this.customerPhone = member.phone_normalized;
+                if (member.tier === 'reseller') {
+                    this.showToast('Member Reseller aktif: harga reseller otomatis diterapkan di keranjang.', 'info');
+                } else {
+                    this.showToast('Member ' + member.name + ' dipilih (Saldo: ' + Number(member.points_balance || 0).toLocaleString('id-ID') + ' poin).', 'success');
+                }
+            },
+
+            clearSelectedMember() {
+                this.selectedMember = null;
+                this.redeemPointsInput = '';
+            },
+
+            async submitQuickMember() {
+                if (this.isRegisteringMember) return;
+                if (!this.quickMemberForm.name.trim() || !this.quickMemberForm.phone.trim()) {
+                    this.showToast('Nama dan nomor WhatsApp wajib diisi.', 'warning');
+                    return;
+                }
+                this.isRegisteringMember = true;
+                const csrfToken = document.querySelector('meta[name=csrf-token]').getAttribute('content');
+                try {
+                    const res = await fetch('/kasir/members/quick-store', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+                        body: JSON.stringify({
+                            name: this.quickMemberForm.name.trim(),
+                            phone: this.quickMemberForm.phone.trim(),
+                            referral_code: this.quickMemberForm.referral_code ? this.quickMemberForm.referral_code.trim() : null
+                        })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success) {
+                        this.showToast(data.message || 'Gagal mendaftarkan member.', 'error');
+                        return;
+                    }
+                    this.selectMember(data.member);
+                    this.quickMemberForm = { name: '', phone: '', referral_code: '' };
+                    this.showQuickMemberModal = false;
+                } catch (e) {
+                    this.showToast('Terjadi kesalahan jaringan saat mendaftar member.', 'error');
+                } finally {
+                    this.isRegisteringMember = false;
+                }
             }
         };
     }
@@ -1591,6 +1751,80 @@
                     </div>
                 </div>
 
+                <!-- WA-First Member & Loyalty Bar -->
+                <div class="mt-3 p-3 rounded-2xl border transition-all"
+                     :class="selectedMember ? (selectedMember.tier === 'reseller' ? 'bg-amber-50/70 border-amber-200' : 'bg-emerald-50/70 border-emerald-200') : 'bg-slate-50 border-slate-200'">
+                    <template x-if="!selectedMember">
+                        <div class="flex flex-col gap-2 relative">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Pelanggan / Member (WA-First)</span>
+                                <button type="button"
+                                        @click="showQuickMemberModal = true; quickMemberForm = { name: '', phone: '', referral_code: '' }"
+                                        class="text-[11px] font-extrabold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer">
+                                    + Daftar Member Kilat
+                                </button>
+                            </div>
+                            <div class="relative">
+                                <input type="text"
+                                       x-model="memberSearch"
+                                       @input.debounce.300ms="searchMembers()"
+                                       placeholder="Cari No. WA / Nama / Kode Member..."
+                                       class="w-full py-2 pl-8 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-white text-slate-800 focus:border-emerald-500 focus:ring-emerald-500 shadow-inner">
+                                <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                                </svg>
+                                <span x-show="isSearchingMember" class="text-[10px] font-bold text-emerald-600 absolute right-2.5 top-1/2 -translate-y-1/2">Cari...</span>
+                            </div>
+                            <div x-show="memberResults.length > 0"
+                                 class="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-slate-200 rounded-xl shadow-xl max-h-52 overflow-y-auto divide-y divide-slate-100">
+                                <template x-for="m in memberResults" :key="m.id">
+                                    <button type="button"
+                                            @click="selectMember(m)"
+                                            class="w-full text-left px-3 py-2.5 hover:bg-emerald-50 transition flex items-center justify-between gap-2">
+                                        <div class="min-w-0">
+                                            <div class="text-xs font-extrabold text-slate-800 truncate" x-text="m.name"></div>
+                                            <div class="text-[10px] font-mono text-slate-500" x-text="m.phone_normalized + ' • ' + m.member_code"></div>
+                                        </div>
+                                        <div class="text-right shrink-0">
+                                            <span class="inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase"
+                                                  :class="m.tier === 'reseller' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'"
+                                                  x-text="m.tier === 'reseller' ? 'Reseller' : 'Retail'"></span>
+                                            <div x-show="m.tier !== 'reseller'" class="text-[10px] font-bold text-slate-600 mt-0.5" x-text="Number(m.points_balance || 0).toLocaleString('id-ID') + ' poin'"></div>
+                                        </div>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+
+                    <template x-if="selectedMember">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="text-xs font-black text-slate-900 truncate" x-text="selectedMember.name"></span>
+                                    <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase"
+                                          :class="selectedMember.tier === 'reseller' ? 'bg-amber-200/80 text-amber-900' : 'bg-emerald-200/80 text-emerald-900'"
+                                          x-text="selectedMember.tier === 'reseller' ? 'Reseller (Harga Grosir)' : 'Retail Loyalty'"></span>
+                                </div>
+                                <div class="text-[11px] font-mono text-slate-600 mt-0.5 flex items-center gap-2 flex-wrap">
+                                    <span x-text="selectedMember.phone_normalized"></span>
+                                    <template x-if="selectedMember.tier !== 'reseller'">
+                                        <span class="font-sans font-extrabold text-emerald-700" x-text="'Saldo: ' + Number(selectedMember.points_balance || 0).toLocaleString('id-ID') + ' poin'"></span>
+                                    </template>
+                                    <template x-if="selectedMember.tier === 'reseller'">
+                                        <span class="font-sans font-bold text-amber-700">Tier reseller aktif (non-poin)</span>
+                                    </template>
+                                </div>
+                            </div>
+                            <button type="button"
+                                    @click="clearSelectedMember()"
+                                    class="shrink-0 px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-rose-600 hover:border-rose-200 text-[11px] font-bold transition">
+                                Lepas
+                            </button>
+                        </div>
+                    </template>
+                </div>
+
                 <!-- Cart Items list -->
                 <div class="flex-grow overflow-y-auto my-4 pr-1 flex flex-col gap-4">
                     <!-- Empty Cart State -->
@@ -1647,10 +1881,24 @@
                                    class="w-full text-right py-1 px-2 border-slate-200 rounded-lg text-xs font-extrabold text-slate-800 focus:border-rose-500 focus:ring-rose-500 shadow-inner">
                         </div>
                         
+                        <template x-if="pointsDiscountAmount > 0">
+                            <div class="flex justify-between items-center text-xs font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-100 px-2.5 py-1.5 rounded-xl">
+                                <span x-text="'Tukar ' + Number(redeemedPointsApplied).toLocaleString('id-ID') + ' Poin'"></span>
+                                <span x-text="'-' + formatRupiah(pointsDiscountAmount)"></span>
+                            </div>
+                        </template>
+
                         <div class="flex justify-between border-t border-slate-100 pt-2 text-base font-extrabold">
                             <span class="text-slate-800">Total Harga</span>
                             <span class="text-emerald-700 text-lg" x-text="formatRupiah(total)"></span>
                         </div>
+
+                        <template x-if="selectedMember && selectedMember.tier === 'retail' && estimatedEarnedPoints > 0">
+                            <div class="flex justify-between items-center text-[11px] font-bold text-emerald-700 bg-emerald-50/60 px-2.5 py-1 rounded-lg">
+                                <span>Estimasi Poin Didapat</span>
+                                <span x-text="'+' + Number(estimatedEarnedPoints).toLocaleString('id-ID') + ' poin'"></span>
+                            </div>
+                        </template>
                     </div>
 
                     <!-- Big Touch-Friendly Checkout Buttons -->
@@ -1800,6 +2048,41 @@
                                     </div>
                                 </div>
                             </div>
+
+                            <!-- Penukaran Poin Loyalty (Khusus Member Retail Aktif) -->
+                            <template x-if="selectedMember && selectedMember.tier === 'retail' && loyaltySettings.is_active">
+                                <div class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3 flex flex-col gap-2">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-[11px] font-extrabold text-emerald-900 uppercase">Tukar Poin Member</span>
+                                        <span class="text-[11px] font-bold text-emerald-700" x-text="'Saldo: ' + Number(selectedMember.points_balance || 0).toLocaleString('id-ID') + ' poin'"></span>
+                                    </div>
+                                    <template x-if="maxRedeemablePoints > 0">
+                                        <div class="flex flex-col gap-2">
+                                            <div class="flex items-center gap-2">
+                                                <input type="number"
+                                                       x-model="redeemPointsInput"
+                                                       min="0"
+                                                       :max="maxRedeemablePoints"
+                                                       placeholder="Jumlah poin yang ditukar..."
+                                                       class="w-full text-xs font-extrabold py-2 px-3 border border-emerald-200 rounded-xl bg-white text-slate-800 focus:border-emerald-500 focus:ring-emerald-500">
+                                                <button type="button"
+                                                        @click="redeemPointsInput = maxRedeemablePoints"
+                                                        class="shrink-0 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-[11px] font-extrabold transition">
+                                                    Maks (<span x-text="Number(maxRedeemablePoints).toLocaleString('id-ID')"></span>)
+                                                </button>
+                                            </div>
+                                            <div class="flex justify-between items-center text-[11px] font-bold">
+                                                <span class="text-slate-600">Potongan Tunai Poin:</span>
+                                                <span class="text-emerald-800" x-text="'-' + formatRupiah(pointsDiscountAmount)"></span>
+                                            </div>
+                                        </div>
+                                    </template>
+                                    <template x-if="maxRedeemablePoints <= 0">
+                                        <p class="text-[11px] font-semibold text-slate-500"
+                                           x-text="'Minimal ' + Number(loyaltySettings.min_points_to_redeem || 0).toLocaleString('id-ID') + ' poin untuk penukaran (maks ' + (loyaltySettings.max_redeem_percent || 50) + '% dari tagihan).'"></p>
+                                    </template>
+                                </div>
+                            </template>
 
                             <!-- CASH payment logic -->
                             <template x-if="paymentMethod === 'Cash'">
@@ -2071,10 +2354,36 @@
                                         <span x-text="'-' + formatRupiah(latestTransaction.discount)"></span>
                                     </div>
                                 </template>
+                                <template x-if="latestTransaction && Number(latestTransaction.points_discount || 0) > 0">
+                                    <div class="flex justify-between border-b border-slate-50 pb-1.5 text-emerald-700 font-bold">
+                                        <span x-text="'Tukar ' + Number(latestTransaction.points_redeemed || 0).toLocaleString('id-ID') + ' Poin:'"></span>
+                                        <span x-text="'-' + formatRupiah(latestTransaction.points_discount)"></span>
+                                    </div>
+                                </template>
                                 <div class="flex justify-between font-extrabold text-sm text-slate-800 pt-1 border-b border-slate-50 pb-1.5">
                                     <span>Total Tagihan:</span>
                                     <span class="text-emerald-800" x-text="formatRupiah(latestTransaction.total_price)"></span>
                                 </div>
+                                <template x-if="latestTransaction && latestTransaction.member">
+                                    <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col gap-1 text-[11px]">
+                                        <div class="flex justify-between font-extrabold text-emerald-900">
+                                            <span x-text="'Member: ' + latestTransaction.member.name"></span>
+                                            <span class="uppercase" x-text="latestTransaction.member.tier"></span>
+                                        </div>
+                                        <template x-if="Number(latestTransaction.points_earned || 0) > 0">
+                                            <div class="flex justify-between font-bold text-emerald-700">
+                                                <span>Poin Didapat:</span>
+                                                <span x-text="'+' + Number(latestTransaction.points_earned).toLocaleString('id-ID') + ' poin'"></span>
+                                            </div>
+                                        </template>
+                                        <template x-if="latestTransaction.member.tier !== 'reseller'">
+                                            <div class="flex justify-between font-bold text-slate-600">
+                                                <span>Sisa Saldo Poin:</span>
+                                                <span x-text="Number(latestTransaction.member.points_balance || 0).toLocaleString('id-ID') + ' poin'"></span>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
 
                                 <template x-if="latestTransaction.customer_name || latestTransaction.customer_phone">
                                     <div class="flex justify-between border-b border-slate-50 pb-1.5 text-slate-700">
@@ -2712,6 +3021,71 @@
                 </div>
             </div>
 
+            <!-- MODAL PENDAFTARAN MEMBER KILAT (< 10 Detik, WA-First) -->
+            <div x-show="showQuickMemberModal"
+                 class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75 backdrop-blur-sm"
+                 style="display: none;"
+                 @keydown.escape.window="if (showQuickMemberModal) showQuickMemberModal = false">
+                <div class="bg-white rounded-3xl p-6 w-full max-w-md border border-slate-100 shadow-2xl flex flex-col gap-4" @click.away="showQuickMemberModal = false">
+                    <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                        <div>
+                            <span class="bg-emerald-50 text-emerald-800 text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase border border-emerald-200">
+                                Daftar Member Kilat
+                            </span>
+                            <h3 class="font-extrabold text-slate-800 text-lg mt-1">Tambah Pelanggan Member Retail</h3>
+                            <p class="text-xs text-slate-500">Nomor WhatsApp dinormalisasi otomatis dan aktif di seluruh cabang.</p>
+                        </div>
+                        <button type="button" @click="showQuickMemberModal = false" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
+
+                    <form @submit.prevent="submitQuickMember()" class="flex flex-col gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Nama Pelanggan <span class="text-rose-600">*</span></label>
+                            <input type="text"
+                                   x-model="quickMemberForm.name"
+                                   required
+                                   placeholder="Contoh: Ibu Aminah"
+                                   class="w-full py-2.5 px-3.5 text-sm font-semibold border border-slate-200 rounded-xl bg-white text-slate-800 focus:border-emerald-500 focus:ring-emerald-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Nomor WhatsApp <span class="text-rose-600">*</span></label>
+                            <input type="text"
+                                   x-model="quickMemberForm.phone"
+                                   required
+                                   placeholder="08xxxxxxxxxx / +628xxxxxxxxxx"
+                                   class="w-full py-2.5 px-3.5 text-sm font-semibold border border-slate-200 rounded-xl bg-white text-slate-800 focus:border-emerald-500 focus:ring-emerald-500">
+                            <p class="text-[11px] text-slate-400 mt-1">Otomatis disimpan sebagai format standar 628...</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Kode Referral (Opsional)</label>
+                            <input type="text"
+                                   x-model="quickMemberForm.referral_code"
+                                   placeholder="Kode member/WA perekomendasi jika ada"
+                                   class="w-full py-2.5 px-3.5 text-sm font-semibold border border-slate-200 rounded-xl bg-white text-slate-800 focus:border-emerald-500 focus:ring-emerald-500">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3 pt-2">
+                            <button type="button"
+                                    @click="showQuickMemberModal = false"
+                                    class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
+                                Batal
+                            </button>
+                            <button type="submit"
+                                    :disabled="isRegisteringMember"
+                                    class="py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-extrabold text-xs shadow-sm transition">
+                                <span x-text="isRegisteringMember ? 'Menyimpan...' : 'Simpan & Pilih Member'"></span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
 
 
         </div>
@@ -2823,6 +3197,9 @@
                     
                     escpos += `Tanggal  : ${formattedDate} ${formattedTime}\n`;
                     escpos += `Metode   : ${transaction.payment_method.toUpperCase()}\n`;
+                    if (transaction.member && transaction.member.name) {
+                        escpos += `Member   : ${transaction.member.name} (${String(transaction.member.tier || 'retail').toUpperCase()})\n`;
+                    }
                     if (transaction.customer_name) {
                         escpos += `Pemesan  : ${transaction.customer_name}\n`;
                     }
@@ -2840,8 +3217,11 @@
                     
                     // Financial details
                     const discount = Number(transaction.discount || 0);
+                    const pointsDiscount = Number(transaction.points_discount || 0);
+                    const pointsRedeemed = Number(transaction.points_redeemed || 0);
+                    const pointsEarned = Number(transaction.points_earned || 0);
                     const total = Number(transaction.total_price || 0);
-                    const subtotal = total + discount;
+                    const subtotal = total + discount + pointsDiscount;
                     
                     const formatRupiahRaw = (num) => 'Rp ' + Math.round(num).toString().replace(/(\d)(?=(\d{3})+(?!\d))/g, '$1.');
                     
@@ -2849,10 +3229,21 @@
                     if (discount > 0) {
                         escpos += `Diskon    : -${formatRupiahRaw(discount)}\n`;
                     }
+                    if (pointsDiscount > 0) {
+                        escpos += `Tukar Poin: -${formatRupiahRaw(pointsDiscount)} (${pointsRedeemed} pt)\n`;
+                    }
                     escpos += ESC_BOLD_ON + `TOTAL     : ${formatRupiahRaw(total)}\n` + ESC_BOLD_OFF;
                     if (transaction.payment_method === 'DP' || Number(transaction.remaining_amount || 0) > 0) {
                         escpos += `Dibayar   : ${formatRupiahRaw(transaction.paid_amount || 0)}\n`;
                         escpos += ESC_BOLD_ON + `Sisa      : ${formatRupiahRaw(transaction.remaining_amount || 0)}\n` + ESC_BOLD_OFF;
+                    }
+                    if (transaction.member) {
+                        if (pointsEarned > 0) {
+                            escpos += `Poin Baru : +${pointsEarned} poin\n`;
+                        }
+                        if (transaction.member.tier !== 'reseller') {
+                            escpos += `Saldo Poin: ${Number(transaction.member.points_balance || 0)} poin\n`;
+                        }
                     }
                     escpos += '================================\n';
                     

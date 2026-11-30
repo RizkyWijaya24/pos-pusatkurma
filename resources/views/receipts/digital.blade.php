@@ -275,10 +275,11 @@
 <body>
 @php
     $paymentStatus = $transaction->payment_status ?? 'paid';
-    $total         = (int) $transaction->total_price;
-    $discount      = (int) ($transaction->discount ?? 0);
-    $shippingCost  = (int) ($transaction->shipping_cost ?? 0);
-    $subtotal      = max(0, $total + $discount - $shippingCost);
+    $total          = (int) $transaction->total_price;
+    $discount       = (int) ($transaction->discount ?? 0);
+    $pointsDiscount = (int) ($transaction->points_discount ?? 0);
+    $shippingCost   = (int) ($transaction->shipping_cost ?? 0);
+    $subtotal       = max(0, $total + $discount + $pointsDiscount - $shippingCost);
     $paidAmount    = (int) round($transaction->paid_amount);
     $remainingAmt  = (int) round($transaction->remaining_amount);
 
@@ -401,6 +402,12 @@
                         <span>-Rp {{ number_format($discount, 0, ',', '.') }}</span>
                     </div>
                 @endif
+                @if($pointsDiscount > 0)
+                    <div class="summary-row" style="color: #047857;">
+                        <span>Tukar {{ number_format((int)($transaction->points_redeemed ?? 0), 0, ',', '.') }} Poin</span>
+                        <span>-Rp {{ number_format($pointsDiscount, 0, ',', '.') }}</span>
+                    </div>
+                @endif
                 @if($shippingCost > 0)
                     <div class="summary-row">
                         <span>Ongkos Kirim</span>
@@ -411,6 +418,24 @@
                     <span>Total Tagihan</span>
                     <span style="color: #047857;">Rp {{ number_format($total, 0, ',', '.') }}</span>
                 </div>
+                @if($transaction->member)
+                    <div style="margin-top: 8px; padding: 8px 10px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; font-size: 11px;">
+                        <div class="summary-row" style="margin: 0 0 2px 0;">
+                            <span style="color: #065f46; font-weight: 700;">Member ({{ $transaction->member->member_code }})</span>
+                            <span style="font-weight: 800; color: #065f46;">{{ $transaction->member->name }}</span>
+                        </div>
+                        @if(($transaction->points_earned ?? 0) > 0)
+                            <div class="summary-row" style="margin: 2px 0;">
+                                <span style="color: #047857;">Poin Didapat</span>
+                                <span style="font-weight: 800; color: #047857;">+{{ number_format((int) $transaction->points_earned, 0, ',', '.') }} poin</span>
+                            </div>
+                        @endif
+                        <div class="summary-row" style="margin: 2px 0 0 0;">
+                            <span style="color: #065f46;">Saldo Poin Saat Ini</span>
+                            <span style="font-weight: 800; color: #065f46;">{{ number_format((int) $transaction->member->points_balance, 0, ',', '.') }} poin</span>
+                        </div>
+                    </div>
+                @endif
             </div>
 
             @if($transaction->payment_method === 'DP' || $transaction->installments->isNotEmpty() || $paymentStatus === 'unpaid')

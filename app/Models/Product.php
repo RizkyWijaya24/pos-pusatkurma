@@ -15,6 +15,7 @@ class Product extends Model
         'category',
         'cost_price',
         'selling_price',
+        'reseller_price',
         'price_unit',
         'image_path',
         'stock',
@@ -23,6 +24,7 @@ class Product extends Model
         'is_bundle',
         'is_active_in_shop',
         'is_active',
+        'is_point_eligible',
     ];
 
     /**
@@ -36,10 +38,12 @@ class Product extends Model
             'stock' => 'float',
             'cost_price' => 'integer',
             'selling_price' => 'integer',
+            'reseller_price' => 'integer',
             'price_tiers' => 'array',
             'is_bundle' => 'boolean',
             'is_active_in_shop' => 'boolean',
             'is_active' => 'boolean',
+            'is_point_eligible' => 'boolean',
         ];
     }
 
@@ -229,6 +233,41 @@ class Product extends Model
             }
         }
         return intval($this->selling_price);
+    }
+
+    /**
+     * Resolve authoritative unit price and pricing mode ('retail', 'tier_qty', or 'reseller').
+     *
+     * @return array{unit_price:int, pricing_mode:string}
+     */
+    public function resolveUnitPrice(float $qty, ?string $memberTier = null): array
+    {
+        if ($memberTier === Member::TIER_RESELLER && $this->reseller_price !== null && $this->reseller_price > 0) {
+            return [
+                'unit_price' => (int) $this->reseller_price,
+                'pricing_mode' => 'reseller',
+            ];
+        }
+
+        if (!empty($this->price_tiers) && is_array($this->price_tiers)) {
+            foreach ($this->price_tiers as $tier) {
+                $min = isset($tier['min_qty']) && $tier['min_qty'] !== '' ? floatval($tier['min_qty']) : 0;
+                $max = isset($tier['max_qty']) && $tier['max_qty'] !== '' ? floatval($tier['max_qty']) : INF;
+                if ($qty >= $min && $qty <= $max) {
+                    $tierPrice = (int) $tier['price'];
+                    // If reseller without dedicated reseller_price hits a tier, mark as tier_qty; if reseller with no tier, still retail price.
+                    return [
+                        'unit_price' => $tierPrice,
+                        'pricing_mode' => $tierPrice < (int) $this->selling_price ? 'tier_qty' : 'retail',
+                    ];
+                }
+            }
+        }
+
+        return [
+            'unit_price' => (int) $this->selling_price,
+            'pricing_mode' => 'retail',
+        ];
     }
 }
 

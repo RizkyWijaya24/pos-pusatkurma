@@ -823,6 +823,8 @@ class TransactionController extends Controller
             'dp_payment_method' => 'nullable|string|in:Cash,QRIS,Debit,Transfer',
             'dp_note' => 'nullable|string|max:255',
             'affiliate_id' => 'nullable|exists:affiliates,id',
+            'member_id' => 'nullable|integer',
+            'points_redeemed' => 'nullable|integer|min:0',
             'pax_count' => 'nullable|integer|min:0',
             'items' => 'required|array|min:1',
             'items.*.id' => 'nullable|integer',
@@ -843,25 +845,6 @@ class TransactionController extends Controller
         $customerName = trim((string) $request->input('customer_name', ''));
         $customerPhone = trim((string) $request->input('customer_phone', ''));
 
-        if ($isDp) {
-            if ($dpAmount <= 0) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Nominal DP harus lebih dari Rp 0.'
-                ], 422);
-            }
-            if ($dpAmount >= (int) $request->total_price) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Nominal DP sama dengan atau melebihi total tagihan. Gunakan metode Tunai, QRIS, Debit, atau SPLIT untuk pembayaran lunas.'
-                ], 422);
-            }
-        }
-
-        $itemsSummary = collect($request->items)->map(function ($item) {
-            return $item['name'] . ' (' . $item['qty'] . ' ' . $item['price_unit'] . ' x ' . $item['price'] . ')';
-        })->join(', ');
-
         // Automatically inherit cashier's branch
         $cashierBranch = auth()->user()->branch ?? 'Cabang Rumah';
 
@@ -879,6 +862,63 @@ class TransactionController extends Controller
             }
             return $productsByName->get($item['name']);
         };
+
+        $member = null;
+        if ($request->filled('member_id') && \Illuminate\Support\Facades\Schema::hasTable('members')) {
+            $member = \App\Models\Member::where('id', (int) $request->input('member_id'))->first();
+            if ($member) {
+                if ($customerName === '') {
+                    $customerName = $member->name;
+                }
+                if ($customerPhone === '') {
+                    $customerPhone = $member->phone_normalized;
+                }
+            }
+        }
+
+        if ($isDp && $customerName === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nama pemesan wajib diisi untuk metode pembayaran DP.'
+            ], 422);
+        }
+
+        $loyaltyService = app(\App\Services\MemberLoyaltyService::class);
+        try {
+            $loyaltyEval = $loyaltyService->evaluateCheckout(
+                $request->items,
+                $productsById,
+                $productsByName,
+                $member,
+                (int) $request->input('discount', 0),
+                (int) $request->input('points_redeemed', 0),
+                $request->filled('affiliate_id')
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        $finalTotal = $loyaltyEval['final_total'];
+
+        if ($isDp) {
+            if ($dpAmount <= 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Nominal DP harus lebih dari Rp 0.'
+                ], 422);
+            }
+            if ($dpAmount >= $finalTotal) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Nominal DP sama dengan atau melebihi total tagihan. Gunakan metode Tunai, QRIS, Debit, atau SPLIT untuk pembayaran lunas.'
+                ], 422);
+            }
+        }
+
+        $itemsSummary = $loyaltyEval['items_summary'];
 
         // Validate stock for each item (aggregated by product to avoid multi-item bypass)
         $aggregatedItems = [];
@@ -923,18 +963,13 @@ class TransactionController extends Controller
             }
         }
 
-        // Hitung total cost menggunakan produk yang sudah di-preload
-        $totalCost = 0;
-        foreach ($request->items as $item) {
-            $product = $resolveProduct($item);
-            if ($product) {
-                $totalCost += round($product->cost_price * floatval($item['qty']));
-            }
-        }
+        // Gunakan HPP server-side dari evaluasi loyalty
+        $totalCost = (int) $loyaltyEval['total_cost'];
 
         $lockKey = 'pos_submit_lock_' . (auth()->id() ?? 'guest') . '_' . md5(json_encode([
-            'total'  => $request->total_price,
+            'total'  => $loyaltyEval['final_total'],
             'method' => $request->payment_method,
+            'member' => $member?->id,
             'items'  => $request->items,
         ]));
         $lock = Cache::lock($lockKey, 4);
@@ -949,9 +984,10 @@ class TransactionController extends Controller
         try {
             $transaction = DB::transaction(function () use (
                 $request, $itemsSummary, $cashierBranch, $totalCost, $resolveProduct,
-                $isDp, $dpAmount, $dpPayMethod, $dpNote, $customerName, $customerPhone
+                $isDp, $dpAmount, $dpPayMethod, $dpNote, $customerName, $customerPhone,
+                $member, $loyaltyEval, $loyaltyService
             ) {
-                $trx = Transaction::create([
+                $trxAttrs = [
                     'cashier_id'       => auth()->id(),
                     'affiliate_id'     => $request->input('affiliate_id'),
                     'pax_count'        => $request->input('pax_count', 0),
@@ -960,13 +996,24 @@ class TransactionController extends Controller
                     'customer_name'    => $customerName !== '' ? $customerName : null,
                     'customer_phone'   => $customerPhone !== '' ? $customerPhone : null,
                     'items_summary'    => $itemsSummary,
-                    'total_price'      => $request->total_price,
-                    'discount'         => $request->input('discount', 0),
+                    'total_price'      => $loyaltyEval['final_total'],
+                    'discount'         => $loyaltyEval['manual_discount'],
                     'total_cost'       => $totalCost,
                     'payment_method'   => $request->payment_method,
                     'payment_status'   => $isDp ? 'unpaid' : 'paid',
                     'branch'           => $cashierBranch,
-                ]);
+                ];
+
+                if (\Illuminate\Support\Facades\Schema::hasColumn('transactions', 'member_id')) {
+                    $trxAttrs['member_id'] = $member?->id;
+                    $trxAttrs['member_tier_applied'] = $loyaltyEval['member_tier_applied'];
+                    $trxAttrs['points_redeemed'] = $loyaltyEval['points_redeemed'];
+                    $trxAttrs['points_discount'] = $loyaltyEval['points_discount'];
+                    $trxAttrs['points_earned'] = $isDp ? 0 : $loyaltyEval['points_earned'];
+                    $trxAttrs['point_eligible_subtotal'] = $loyaltyEval['point_eligible_subtotal'];
+                }
+
+                $trx = Transaction::create($trxAttrs);
 
                 if ($isDp && $dpAmount > 0) {
                     $trx->installments()->create([
@@ -975,6 +1022,8 @@ class TransactionController extends Controller
                         'note'           => $dpNote !== '' ? 'DP Awal (Kasir): ' . $dpNote : 'DP Awal (Kasir)',
                     ]);
                 }
+
+                $loyaltyService->applyToTransaction($trx, $member, $loyaltyEval, auth()->user());
 
                 // Hitung & catat potongan komisi dari omset ke komisi_ledger jika berafiliasi
                 if ($request->filled('affiliate_id')) {
@@ -1024,8 +1073,16 @@ class TransactionController extends Controller
             $lock->release();
         }
 
-        $transaction->load('installments');
+        $transaction->load('installments', 'member');
         $bd = $transaction->payment_breakdown;
+
+        if ($transaction->member) {
+            try {
+                \App\Events\MemberTransactionCompleted::dispatch($transaction, $transaction->member, 'checkout');
+            } catch (\Throwable $e) {
+                Log::warning('MemberTransactionCompleted dispatch failed: ' . $e->getMessage());
+            }
+        }
 
         return response()->json([
             'success' => true,
@@ -1041,6 +1098,17 @@ class TransactionController extends Controller
                 'customer_phone'      => $transaction->customer_phone,
                 'total_price'         => (int) $transaction->total_price,
                 'discount'            => (int) $transaction->discount,
+                'points_redeemed'     => (int) ($transaction->points_redeemed ?? 0),
+                'points_discount'     => (int) ($transaction->points_discount ?? 0),
+                'points_earned'       => (int) ($transaction->points_earned ?? 0),
+                'member'              => $transaction->member ? [
+                    'id' => $transaction->member->id,
+                    'member_code' => $transaction->member->member_code,
+                    'name' => $transaction->member->name,
+                    'phone_normalized' => $transaction->member->phone_normalized,
+                    'tier' => $transaction->member->tier,
+                    'points_balance' => (int) $transaction->member->points_balance,
+                ] : null,
                 'paid_amount'         => (int) round($transaction->paid_amount),
                 'remaining_amount'    => (int) round($transaction->remaining_amount),
                 'cash_in_amount'      => (float) ($bd['cash'] ?? 0),
@@ -1079,7 +1147,7 @@ class TransactionController extends Controller
             DB::transaction(function () use ($transaction, $validated, $oldStatus, $newStatus) {
                 $transaction->update($validated);
 
-                // Jika status diubah menjadi cancelled, kembalikan stok
+                // Jika status diubah menjadi cancelled, kembalikan stok & poin member
                 if ($newStatus === 'cancelled' && $oldStatus !== 'cancelled') {
                     app(\App\Services\StockService::class)->restoreTransactionStock(
                         $transaction,
@@ -1088,6 +1156,11 @@ class TransactionController extends Controller
                     if ($transaction->komisiLedger) {
                         $transaction->komisiLedger->delete();
                     }
+                    app(\App\Services\MemberLoyaltyService::class)->reverseTransactionLoyalty(
+                        $transaction,
+                        "Pembatalan transaksi #{$transaction->transaction_code}",
+                        auth()->user()
+                    );
                 } elseif ($oldStatus === 'cancelled' && in_array($newStatus, ['paid', 'unpaid'])) {
                     // Jika diaktifkan kembali dari cancelled, potong ulang stok
                     app(\App\Services\StockService::class)->reDeductTransactionStock(
@@ -1129,10 +1202,15 @@ class TransactionController extends Controller
                 "Pengembalian stok: Transaksi #{$transaction->transaction_code} dibatalkan oleh admin"
             );
 
-            // 2. Batalkan komisi afiliasi jika ada
+            // 2. Batalkan komisi afiliasi & balikkan mutasi poin member jika ada
             if ($transaction->komisiLedger) {
                 $transaction->komisiLedger->delete();
             }
+            app(\App\Services\MemberLoyaltyService::class)->reverseTransactionLoyalty(
+                $transaction,
+                "Pembatalan transaksi #{$transaction->transaction_code} oleh admin",
+                auth()->user()
+            );
 
             // 3. Update status pembayaran menjadi cancelled
             $transaction->update(['payment_status' => 'cancelled']);
@@ -1164,6 +1242,12 @@ class TransactionController extends Controller
                 if ($transaction->komisiLedger) {
                     $transaction->komisiLedger->delete();
                 }
+
+                app(\App\Services\MemberLoyaltyService::class)->reverseTransactionLoyalty(
+                    $transaction,
+                    "Penghapusan transaksi #{$code} oleh admin",
+                    auth()->user()
+                );
 
                 $transaction->delete();
             });
@@ -1495,7 +1579,7 @@ class TransactionController extends Controller
             abort(403, 'Anda tidak memiliki akses untuk mencetak nota ini.');
         }
 
-        $transaction->loadMissing('cashier', 'installments');
+        $transaction->loadMissing('cashier', 'installments', 'member');
         $items    = $this->parseReceiptItems($transaction);
         $settings = \App\Models\Setting::pluck('value', 'key')->all();
 
@@ -1507,7 +1591,7 @@ class TransactionController extends Controller
      */
     public function digitalReceipt(Request $request, Transaction $transaction)
     {
-        $transaction->loadMissing('cashier', 'installments');
+        $transaction->loadMissing('cashier', 'installments', 'member');
         $items    = $this->parseReceiptItems($transaction);
         $settings = \App\Models\Setting::pluck('value', 'key')->all();
         $filename = 'Struk-' . $transaction->transaction_code . '.pdf';
@@ -2681,12 +2765,15 @@ class TransactionController extends Controller
 
                 $totalPaid = $locked->installments()->sum('amount');
                 $isPaid = $totalPaid >= $locked->total_price;
+                $creditedPoints = 0;
                 if ($isPaid) {
                     $locked->update(['payment_status' => 'paid']);
+                    $creditedPoints = app(\App\Services\MemberLoyaltyService::class)->creditDeferredDpEarn($locked, auth()->user());
                 }
 
                 return [
                     'is_paid'          => $isPaid,
+                    'points_credited'  => $creditedPoints,
                     'paid_amount'      => (int) round($totalPaid),
                     'remaining_amount' => (int) max(0, $locked->total_price - $totalPaid),
                     'payment_status'   => $isPaid ? 'paid' : ($locked->payment_status ?? 'unpaid'),
@@ -2709,9 +2796,21 @@ class TransactionController extends Controller
             $lock->release();
         }
 
+        if (!empty($result['is_paid'])) {
+            $freshTrx = $transaction->fresh(['member']);
+            if ($freshTrx && $freshTrx->member) {
+                try {
+                    \App\Events\MemberTransactionCompleted::dispatch($freshTrx, $freshTrx->member, 'dp_settled');
+                } catch (\Throwable $e) {
+                    Log::warning('MemberTransactionCompleted (dp_settled) dispatch failed: ' . $e->getMessage());
+                }
+            }
+        }
+
         return response()->json([
             'success'             => true,
             'is_paid'             => $result['is_paid'],
+            'points_credited'     => $result['points_credited'] ?? 0,
             'paid_amount'         => $result['paid_amount'],
             'remaining_amount'    => $result['remaining_amount'],
             'payment_status'               => $result['payment_status'],

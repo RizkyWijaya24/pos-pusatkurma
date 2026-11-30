@@ -281,7 +281,7 @@
 
         // Product Form State
         statusFilter: 'all', // 'all' | 'active' | 'inactive'
-        newProduct: { id: null, sku: '', name: '', category: 'Premium', cost_price: '', selling_price: '', price_unit: 'pcs', stock: '', weight_grams: 500, price_tiers: [], is_bundle: false, bundle_items: [], is_active: true },
+        newProduct: { id: null, sku: '', name: '', category: 'Premium', cost_price: '', selling_price: '', reseller_price: '', price_unit: 'pcs', stock: '', weight_grams: 500, price_tiers: [], is_bundle: false, bundle_items: [], is_active: true, is_point_eligible: true },
         hasPriceTiers: false,
         costPriceMode: 'pct',   // 'pct' = persentase dari harga jual, 'manual' = isi sendiri
         costPricePct: 50,       // default 50% dari harga jual
@@ -985,12 +985,14 @@
                 category: product.category,
                 cost_price: product.cost_price,
                 selling_price: product.selling_price,
+                reseller_price: product.reseller_price ?? '',
                 price_unit: product.price_unit,
                 stock: product.stock,
                 weight_grams: product.weight_grams || 500,
                 price_tiers: product.price_tiers ? JSON.parse(JSON.stringify(product.price_tiers)) : [],
                 is_bundle: product.is_bundle || false,
                 is_active: product.is_active !== undefined ? Boolean(product.is_active) : true,
+                is_point_eligible: product.is_point_eligible !== undefined ? Boolean(product.is_point_eligible) : true,
                 bundle_items: product.bundle_items ? JSON.parse(JSON.stringify(product.bundle_items)).map(item => {
                     const matchedProd = this.products.find(p => p.id === item.product_id);
                     return {
@@ -1125,7 +1127,7 @@
             this.capturedPhotoPreview = '';
             
             const defaultCategory = this.categories.length > 0 ? this.categories[0].name : '';
-            this.newProduct = { id: null, sku: '', name: '', category: defaultCategory, cost_price: '', selling_price: '', price_unit: 'pcs', stock: '', weight_grams: 500, price_tiers: [], is_bundle: false, bundle_items: [], is_active: true };
+            this.newProduct = { id: null, sku: '', name: '', category: defaultCategory, cost_price: '', selling_price: '', reseller_price: '', price_unit: 'pcs', stock: '', weight_grams: 500, price_tiers: [], is_bundle: false, bundle_items: [], is_active: true, is_point_eligible: true };
             this.hasPriceTiers = false;
             this.costPriceMode = 'pct';
             this.costPricePct  = 50;
@@ -1278,6 +1280,7 @@
                     formData.append('category', this.newProduct.category);
                     formData.append('cost_price', this.newProduct.cost_price);
                     formData.append('selling_price', this.newProduct.selling_price);
+                    formData.append('reseller_price', this.newProduct.reseller_price !== null && this.newProduct.reseller_price !== '' ? this.newProduct.reseller_price : '');
                     formData.append('price_unit', this.newProduct.price_unit);
                     formData.append('stock', this.newProduct.is_bundle ? '0' : this.newProduct.stock);
                     const activeTiers = this.hasPriceTiers ? this.newProduct.price_tiers : [];
@@ -1285,6 +1288,7 @@
                     formData.append('weight_grams', this.newProduct.weight_grams || 500);
                     formData.append('is_bundle', this.newProduct.is_bundle ? '1' : '0');
                     formData.append('is_active', this.newProduct.is_active ? '1' : '0');
+                    formData.append('is_point_eligible', this.newProduct.is_point_eligible ? '1' : '0');
                     formData.append('bundle_items', JSON.stringify(this.newProduct.is_bundle ? this.newProduct.bundle_items : []));
 
                     let rawFile = null;
@@ -4608,12 +4612,17 @@
                             </div>
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="col-span-2">
-                            <label class="block mb-1">Harga Jual (Rp)</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block mb-1">Harga Jual Retail (Rp)</label>
                             <input type="number" x-model="newProduct.selling_price" placeholder="Contoh: 150000"
                                    class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500"
                                    @input="if(costPriceMode==='pct') { /* reactive via effectiveCostPrice */ }">
+                        </div>
+                        <div>
+                            <label class="block mb-1">Harga Khusus Reseller (Rp) <span class="text-[11px] font-normal text-slate-400">— opsional</span></label>
+                            <input type="number" x-model="newProduct.reseller_price" min="0" placeholder="Kosongkan jika sama"
+                                   class="w-full border-slate-200 rounded-xl focus:border-amber-500 focus:ring-amber-500">
                         </div>
                     </div>
                     {{-- Harga Modal: mode toggle --}}
@@ -4699,6 +4708,12 @@
                             </div>
                             <span class="text-[10px] text-purple-500 font-medium">Isi "0" atau kosongkan Harga Modal di atas agar sistem otomatis menggunakan estimasi modal komponen secara dinamis (real-time). Isi nominal tertentu hanya jika ada biaya tambahan (misal: kotak kemasan).</span>
                         </div>
+                    </div>
+
+                    {{-- Opsi Eligibilitas Poin Loyalty Member Retail --}}
+                    <div class="flex items-center gap-2 mt-1 bg-emerald-50/50 p-3.5 rounded-2xl border border-emerald-200/70 select-none">
+                        <input type="checkbox" id="is_point_eligible" x-model="newProduct.is_point_eligible" class="rounded border-emerald-300 text-emerald-700 focus:ring-emerald-500 h-4 w-4 cursor-pointer">
+                        <label for="is_point_eligible" class="text-xs font-bold text-slate-700 cursor-pointer">Produk Ini Berhak Mendapat Poin Loyalty (Matikan untuk Item Promo / Margin Tipis)</label>
                     </div>
 
                     {{-- Opsi Harga Grosir / Bertingkat --}}

@@ -12,6 +12,8 @@ class Transaction extends Model
     protected $fillable = [
         'cashier_id',
         'affiliate_id',
+        'member_id',
+        'member_tier_applied',
         'pax_count',
         'transaction_code',
         'transaction_type',
@@ -20,6 +22,10 @@ class Transaction extends Model
         'items_summary',
         'total_price',
         'discount',
+        'points_redeemed',
+        'points_discount',
+        'points_earned',
+        'point_eligible_subtotal',
         'shipping_cost',
         'total_cost',
         'payment_method',
@@ -27,6 +33,16 @@ class Transaction extends Model
         'payment_status',
         'created_at',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'points_redeemed' => 'integer',
+            'points_discount' => 'integer',
+            'points_earned' => 'integer',
+            'point_eligible_subtotal' => 'integer',
+        ];
+    }
 
     /**
      * The "booted" method of the model.
@@ -99,6 +115,21 @@ class Transaction extends Model
     public function installments()
     {
         return $this->hasMany(InstallmentPayment::class);
+    }
+
+    public function member()
+    {
+        return $this->belongsTo(Member::class);
+    }
+
+    public function items()
+    {
+        return $this->hasMany(TransactionItem::class);
+    }
+
+    public function pointLedgers()
+    {
+        return $this->hasMany(MemberPointLedger::class);
     }
 
     /**

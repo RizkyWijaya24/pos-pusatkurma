@@ -40,4 +40,11 @@ return [
         'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
     ],
 
+    'wa_bot' => [
+        'enabled' => (bool) env('WA_BOT_ENABLED', false),
+        'webhook_url' => env('WA_BOT_WEBHOOK_URL', ''),
+        'webhook_secret' => env('WA_BOT_WEBHOOK_SECRET', ''),
+        'timeout' => (int) env('WA_BOT_TIMEOUT', 5),
+    ],
+
 ];

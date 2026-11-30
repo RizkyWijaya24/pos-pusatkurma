@@ -300,7 +300,8 @@
             @php
                 $total = $transaction->total_price;
                 $discount = $transaction->discount ?? 0;
-                $subtotal = $total + $discount;
+                $pointsDiscount = (int) ($transaction->points_discount ?? 0);
+                $subtotal = $total + $discount + $pointsDiscount;
             @endphp
             <tr>
                 <td>Subtotal:</td>
@@ -312,10 +313,32 @@
                     <td class="text-right">-Rp {{ number_format($discount, 0, ',', '.') }}</td>
                 </tr>
             @endif
+            @if ($pointsDiscount > 0)
+                <tr>
+                    <td>Tukar {{ number_format((int)($transaction->points_redeemed ?? 0), 0, ',', '.') }} Poin:</td>
+                    <td class="text-right">-Rp {{ number_format($pointsDiscount, 0, ',', '.') }}</td>
+                </tr>
+            @endif
             <tr class="grand-total">
                 <td class="font-bold">TOTAL BELANJA:</td>
                 <td class="text-right font-bold">Rp {{ number_format($total, 0, ',', '.') }}</td>
             </tr>
+            @if($transaction->member)
+                <tr>
+                    <td style="padding-top:4px;">Member:</td>
+                    <td class="text-right font-bold" style="padding-top:4px;">{{ $transaction->member->name }} ({{ $transaction->member->member_code }})</td>
+                </tr>
+                @if(($transaction->points_earned ?? 0) > 0)
+                    <tr>
+                        <td>Poin Didapat:</td>
+                        <td class="text-right font-bold">+{{ number_format((int) $transaction->points_earned, 0, ',', '.') }} poin</td>
+                    </tr>
+                @endif
+                <tr>
+                    <td>Sisa Poin Member:</td>
+                    <td class="text-right font-bold">{{ number_format((int) $transaction->member->points_balance, 0, ',', '.') }} poin</td>
+                </tr>
+            @endif
             @if($transaction->payment_method === 'DP' || $transaction->installments->isNotEmpty() || ($transaction->payment_status ?? 'paid') === 'unpaid')
                 @php
                     $paidAmt = (int) round($transaction->paid_amount);

@@ -288,9 +288,10 @@
 @php
     $paymentStatus = $transaction->payment_status ?? 'paid';
     $total         = (int) $transaction->total_price;
-    $discount      = (int) ($transaction->discount ?? 0);
-    $shippingCost  = (int) ($transaction->shipping_cost ?? 0);
-    $subtotal      = max(0, $total + $discount - $shippingCost);
+    $discount       = (int) ($transaction->discount ?? 0);
+    $pointsDiscount = (int) ($transaction->points_discount ?? 0);
+    $shippingCost   = (int) ($transaction->shipping_cost ?? 0);
+    $subtotal       = max(0, $total + $discount + $pointsDiscount - $shippingCost);
     $paidAmount    = (int) round($transaction->paid_amount);
     $remainingAmt  = (int) round($transaction->remaining_amount);
 
@@ -479,6 +480,12 @@
                                 <td class="right bold" style="color:#be123c;">-Rp {{ number_format($discount, 0, ',', '.') }}</td>
                             </tr>
                         @endif
+                        @if($pointsDiscount > 0)
+                            <tr>
+                                <td style="color:#047857;">Tukar {{ number_format((int)($transaction->points_redeemed ?? 0), 0, ',', '.') }} Poin</td>
+                                <td class="right bold" style="color:#047857;">-Rp {{ number_format($pointsDiscount, 0, ',', '.') }}</td>
+                            </tr>
+                        @endif
                         @if($shippingCost > 0)
                             <tr>
                                 <td style="color:#64748b;">Ongkos Kirim</td>
@@ -500,6 +507,22 @@
                                     <td class="right">Rp {{ number_format($remainingAmt, 0, ',', '.') }}</td>
                                 </tr>
                             @endif
+                        @endif
+                        @if($transaction->member)
+                            <tr>
+                                <td style="color:#065f46; font-weight:bold;">Member ({{ $transaction->member->member_code }})</td>
+                                <td class="right bold" style="color:#065f46;">{{ $transaction->member->name }}</td>
+                            </tr>
+                            @if(($transaction->points_earned ?? 0) > 0)
+                                <tr>
+                                    <td style="color:#047857;">Poin Didapat</td>
+                                    <td class="right bold" style="color:#047857;">+{{ number_format((int) $transaction->points_earned, 0, ',', '.') }} poin</td>
+                                </tr>
+                            @endif
+                            <tr>
+                                <td style="color:#065f46;">Saldo Poin Saat Ini</td>
+                                <td class="right bold" style="color:#065f46;">{{ number_format((int) $transaction->member->points_balance, 0, ',', '.') }} poin</td>
+                            </tr>
                         @endif
                     </table>
                 </div>
