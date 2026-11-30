@@ -1733,7 +1733,7 @@ class DashboardController extends Controller
             echo '<table style="margin-bottom:16px; width:100%;">';
             if (!$isPdf) {
                 echo '<tr><td colspan="6" class="title" style="height:45px;">LAPORAN PRODUK BEST SELLER (TERLARIS)</td></tr>';
-                echo '<tr><td colspan="6" class="subtitle" style="height:28px;">PUSAT KURMA PREMIUM</td></tr>';
+                echo '<tr><td colspan="6" class="subtitle" style="height:28px;">' . htmlspecialchars(\App\Models\Setting::shopProfile()['upper_name']) . '</td></tr>';
                 echo '<tr><td colspan="6" class="spacer"></td></tr>';
             }
             echo '<tr><td class="meta-label">Periode</td><td colspan="5" class="meta-value">' . htmlspecialchars($periodLabel) . '</td></tr>';
@@ -2299,7 +2299,7 @@ class DashboardController extends Controller
                 echo '<table style="margin-bottom:16px; width:100%;">';
                 if (!$isPdf) {
                     echo '<tr><td colspan="9" class="title" style="height:45px;">LAPORAN PENJUALAN HARIAN POS</td></tr>';
-                    echo '<tr><td colspan="9" class="subtitle" style="height:28px;">PUSAT KURMA PREMIUM</td></tr>';
+                    echo '<tr><td colspan="9" class="subtitle" style="height:28px;">' . htmlspecialchars(\App\Models\Setting::shopProfile()['upper_name']) . '</td></tr>';
                     echo '<tr><td colspan="9" class="spacer"></td></tr>';
                 }
                 echo '<tr><td class="meta-label">Filter Waktu</td><td colspan="8" class="meta-value">' . $label . ' (' . $start->translatedFormat('d F Y') . ')</td></tr>';
@@ -2453,7 +2453,7 @@ class DashboardController extends Controller
                 echo '<table style="margin-bottom:16px; width:100%;">';
                 if (!$isPdf) {
                     echo '<tr><td colspan="7" class="title" style="height:45px;">LAPORAN PENJUALAN MINGGUAN</td></tr>';
-                    echo '<tr><td colspan="7" class="subtitle" style="height:28px;">PUSAT KURMA PREMIUM</td></tr>';
+                    echo '<tr><td colspan="7" class="subtitle" style="height:28px;">' . htmlspecialchars(\App\Models\Setting::shopProfile()['upper_name']) . '</td></tr>';
                     echo '<tr><td colspan="7" class="spacer"></td></tr>';
                 }
                 echo '<tr><td class="meta-label">Rentang Waktu</td><td colspan="6" class="meta-value">' . htmlspecialchars($startOfWeek->translatedFormat('d M Y') . ' s/d ' . $endOfWeek->translatedFormat('d M Y')) . '</td></tr>';
@@ -2614,7 +2614,7 @@ class DashboardController extends Controller
                 echo '<table style="margin-bottom:16px; width:100%;">';
                 if (!$isPdf) {
                     echo '<tr><td colspan="7" class="title" style="height:45px;">LAPORAN PENJUALAN BULANAN</td></tr>';
-                    echo '<tr><td colspan="7" class="subtitle" style="height:28px;">PUSAT KURMA PREMIUM</td></tr>';
+                    echo '<tr><td colspan="7" class="subtitle" style="height:28px;">' . htmlspecialchars(\App\Models\Setting::shopProfile()['upper_name']) . '</td></tr>';
                     echo '<tr><td colspan="7" class="spacer"></td></tr>';
                 }
                 echo '<tr><td class="meta-label">Rentang Waktu</td><td colspan="6" class="meta-value">' . htmlspecialchars($startOfMonth->translatedFormat('F Y')) . '</td></tr>';
@@ -2723,38 +2723,7 @@ class DashboardController extends Controller
      */
     private function pdfHeader(string $title): string
     {
-        $logoPath = public_path('images/logo.png');
-        $logoHtml = '';
-        if (file_exists($logoPath) && extension_loaded('gd')) {
-            try {
-                $logoData = base64_encode(file_get_contents($logoPath));
-                $logoHtml = '<img src="data:image/png;base64,' . $logoData . '" style="height: 50px; max-width: 100px; display: block;">';
-            } catch (\Throwable $e) {
-                $logoHtml = '<div style="width:50px;height:50px;background-color:#059669;border-radius:8px;text-align:center;line-height:50px;font-size:16pt;font-weight:bold;color:#ffffff;display:inline-block;">PK</div>';
-            }
-        } else {
-            $logoHtml = '<div style="width:50px;height:50px;background-color:#059669;border-radius:8px;text-align:center;line-height:50px;font-size:16pt;font-weight:bold;color:#ffffff;display:inline-block;">PK</div>';
-        }
-
-        return '
-        <table style="width: 100%; border: none !important; margin-bottom: 8px; background: transparent;">
-            <tr style="border: none !important; background: transparent;">
-                <td style="width: 60px; border: none !important; text-align: left; vertical-align: middle; background: transparent; padding: 0;">
-                    ' . $logoHtml . '
-                </td>
-                <td style="border: none !important; text-align: left; vertical-align: middle; background: transparent; padding-left: 10px;">
-                    <div style="font-size: 14pt; font-weight: bold; color: #064e3b; letter-spacing: 0.5px; line-height: 1.2;">PUSAT KURMA PREMIUM</div>
-                    <div style="font-size: 8.5pt; color: #4b5563; margin-top: 1px;">Jl. Raya Cianjur - Bandung No. 12, Cianjur, Jawa Barat</div>
-                    <div style="font-size: 7.5pt; color: #6b7280; margin-top: 1px;">Telp: 0812-3456-7890 | Email: info@pusatkurma.com</div>
-                </td>
-                <td style="border: none !important; text-align: right; vertical-align: middle; background: transparent; padding: 0;">
-                    <div style="font-size: 10pt; font-weight: 800; color: #059669; text-transform: uppercase; letter-spacing: 0.5px; max-width: 250px; line-height: 1.2;">' . htmlspecialchars($title) . '</div>
-                    <div style="font-size: 7.5pt; color: #6b7280; margin-top: 1px;">Laporan Keuangan Resmi</div>
-                </td>
-            </tr>
-        </table>
-        <div style="border-top: 2px solid #059669; border-bottom: 1px solid #059669; height: 2px; margin-bottom: 12px; margin-top: 3px;"></div>
-        ';
+        return \App\Models\Setting::renderPdfReportHeader($title, 'Laporan Keuangan Resmi', true);
     }
 
     private function pdfFooter(): string
@@ -3661,20 +3630,7 @@ class DashboardController extends Controller
 
             // Convert markdown style format to HTML
             $analysisHtml = $this->parseMarkdownToHtml($analysis);
-
-            // Create logo html (use base64 if logo exists and GD is enabled, else use standard box)
-            $logoPath = public_path('images/logo.png');
-            $logoHtml = '';
-            if (file_exists($logoPath) && extension_loaded('gd')) {
-                try {
-                    $logoData = base64_encode(file_get_contents($logoPath));
-                    $logoHtml = '<img src="data:image/png;base64,' . $logoData . '" style="height: 50px; max-width: 100px; display: block;">';
-                } catch (\Throwable $e) {
-                    $logoHtml = '<div style="width:50px;height:50px;background-color:#059669;border-radius:8px;text-align:center;line-height:50px;font-size:16pt;font-weight:bold;color:#ffffff;display:inline-block;">PK</div>';
-                }
-            } else {
-                $logoHtml = '<div style="width:50px;height:50px;background-color:#059669;border-radius:8px;text-align:center;line-height:50px;font-size:16pt;font-weight:bold;color:#ffffff;display:inline-block;">PK</div>';
-            }
+            $headerHtml = \App\Models\Setting::renderPdfReportHeader($pdfTitle, 'Laporan Analisis Sistem Cerdas AI', true);
 
             // Create pdf html template
             $html = '
@@ -3683,11 +3639,6 @@ class DashboardController extends Controller
                 <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
                 <style>
                     body { font-family: "Segoe UI", Arial, sans-serif; color: #1f2937; line-height: 1.6; font-size: 10pt; }
-                    .header-table { width: 100%; border: none !important; margin-bottom: 20px; }
-                    .header-logo { width: 60px; border: none !important; text-align: left; vertical-align: middle; }
-                    .header-title-box { border: none !important; text-align: left; vertical-align: middle; padding-left: 10px; }
-                    .header-meta { border: none !important; text-align: right; vertical-align: middle; }
-                    .divider { border-top: 2px solid #059669; border-bottom: 1px solid #059669; height: 2px; margin-bottom: 20px; }
                     .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 25px; }
                     .meta-table td { border: 1px solid #e5e7eb; padding: 8px 12px; }
                     .meta-label { font-weight: bold; background-color: #f9fafb; width: 150px; color: #374151; }
@@ -3701,20 +3652,7 @@ class DashboardController extends Controller
                 </style>
             </head>
             <body>
-                <table class="header-table">
-                    <tr>
-                        <td class="header-logo">' . $logoHtml . '</td>
-                        <td class="header-title-box">
-                            <div style="font-size: 14pt; font-weight: bold; color: #064e3b;">PUSAT KURMA PREMIUM</div>
-                            <div style="font-size: 8.5pt; color: #4b5563; margin-top: 1px;">Jl. Raya Cianjur - Bandung No. 12, Cianjur, Jawa Barat</div>
-                        </td>
-                        <td class="header-meta">
-                            <div style="font-size: 10pt; font-weight: 800; color: #059669; text-transform: uppercase; letter-spacing: 0.5px;">' . htmlspecialchars($pdfTitle) . '</div>
-                            <div style="font-size: 7.5pt; color: #6b7280;">Laporan Analisis Sistem Cerdas AI</div>
-                        </td>
-                    </tr>
-                </table>
-                <div class="divider"></div>
+                ' . $headerHtml . '
 
                 <table class="meta-table">
                     <tr>

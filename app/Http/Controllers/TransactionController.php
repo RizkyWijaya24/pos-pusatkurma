@@ -344,7 +344,7 @@ class TransactionController extends Controller
         echo '<table style="margin-bottom:16px; width:100%;">';
         if (!$isPdf) {
             echo '<tr><td colspan="' . $colspan . '" class="title" style="height:45px;">LAPORAN PENJUALAN MINGGUAN KASIR</td></tr>';
-            echo '<tr><td colspan="' . $colspan . '" class="subtitle" style="height:28px;">PUSAT KURMA PREMIUM</td></tr>';
+            echo '<tr><td colspan="' . $colspan . '" class="subtitle" style="height:28px;">' . htmlspecialchars(\App\Models\Setting::shopProfile()['upper_name']) . '</td></tr>';
             echo '<tr><td colspan="' . $colspan . '" class="spacer"></td></tr>';
         }
         echo '<tr><td class="meta-label">Kasir</td><td colspan="' . ($colspan - 1) . '" class="meta-value">' . htmlspecialchars($cashierName) . '</td></tr>';
@@ -432,7 +432,7 @@ class TransactionController extends Controller
         echo '<table style="margin-bottom:16px; width:100%;">';
         if (!$isPdf) {
             echo '<tr><td colspan="' . $colspan . '" class="title" style="height:45px;">LAPORAN PENJUALAN BULANAN KASIR</td></tr>';
-            echo '<tr><td colspan="' . $colspan . '" class="subtitle" style="height:28px;">PUSAT KURMA PREMIUM</td></tr>';
+            echo '<tr><td colspan="' . $colspan . '" class="subtitle" style="height:28px;">' . htmlspecialchars(\App\Models\Setting::shopProfile()['upper_name']) . '</td></tr>';
             echo '<tr><td colspan="' . $colspan . '" class="spacer"></td></tr>';
         }
         echo '<tr><td class="meta-label">Kasir</td><td colspan="' . ($colspan - 1) . '" class="meta-value">' . htmlspecialchars($cashierName) . '</td></tr>';
@@ -1371,7 +1371,7 @@ class TransactionController extends Controller
             echo '<table style="margin-bottom:16px; width:100%;">';
             if (!$isPdf) {
                 echo '<tr><td colspan="9" class="title" style="height:45px;">LAPORAN RIWAYAT TRANSAKSI PENJUALAN</td></tr>';
-                echo '<tr><td colspan="9" class="subtitle" style="height:28px;">PUSAT KURMA PREMIUM</td></tr>';
+                echo '<tr><td colspan="9" class="subtitle" style="height:28px;">' . htmlspecialchars(\App\Models\Setting::shopProfile()['upper_name']) . '</td></tr>';
                 echo '<tr><td colspan="9" class="spacer" style="height:12px;"></td></tr>';
             }
             echo '<tr><td class="meta-label">Filter Tanggal</td><td colspan="8" class="meta-value">' . htmlspecialchars($filterDate) . '</td></tr>';
@@ -2422,38 +2422,7 @@ class TransactionController extends Controller
      */
     private function pdfHeader(string $title): string
     {
-        $logoPath = public_path('images/logo.png');
-        $logoHtml = '';
-        if (file_exists($logoPath)) {
-            try {
-                $logoData = base64_encode(file_get_contents($logoPath));
-                $logoHtml = '<img src="data:image/png;base64,' . $logoData . '" style="height: 50px; max-width: 100px; display: block;">';
-            } catch (\Exception $e) {
-                $logoHtml = '<div style="width:50px;height:50px;background-color:#059669;border-radius:8px;text-align:center;line-height:50px;font-size:16pt;font-weight:bold;color:#ffffff;">PK</div>';
-            }
-        } else {
-            $logoHtml = '<div style="width:50px;height:50px;background-color:#059669;border-radius:8px;text-align:center;line-height:50px;font-size:16pt;font-weight:bold;color:#ffffff;">PK</div>';
-        }
-
-        return '
-        <table style="width: 100%; border: none !important; margin-bottom: 8px; background: transparent;">
-            <tr style="border: none !important; background: transparent;">
-                <td style="width: 60px; border: none !important; text-align: left; vertical-align: middle; background: transparent; padding: 0;">
-                    ' . $logoHtml . '
-                </td>
-                <td style="border: none !important; text-align: left; vertical-align: middle; background: transparent; padding-left: 10px;">
-                    <div style="font-size: 14pt; font-weight: bold; color: #064e3b; letter-spacing: 0.5px; line-height: 1.2;">PUSAT KURMA PREMIUM</div>
-                    <div style="font-size: 8.5pt; color: #4b5563; margin-top: 1px;">Jl. Raya Cianjur - Bandung No. 12, Cianjur, Jawa Barat</div>
-                    <div style="font-size: 7.5pt; color: #6b7280; margin-top: 1px;">Telp: 0812-3456-7890 | Email: info@pusatkurma.com</div>
-                </td>
-                <td style="border: none !important; text-align: right; vertical-align: middle; background: transparent; padding: 0;">
-                    <div style="font-size: 10pt; font-weight: 800; color: #059669; text-transform: uppercase; letter-spacing: 0.5px; max-width: 250px; line-height: 1.2;">' . htmlspecialchars($title) . '</div>
-                    <div style="font-size: 7.5pt; color: #6b7280; margin-top: 1px;">Laporan Keuangan Resmi</div>
-                </td>
-            </tr>
-        </table>
-        <div style="border-top: 2px solid #059669; border-bottom: 1px solid #059669; height: 2px; margin-bottom: 12px; margin-top: 3px;"></div>
-        ';
+        return \App\Models\Setting::renderPdfReportHeader($title, 'Laporan Keuangan Resmi', false);
     }
 
     private function pdfFooter(): string
