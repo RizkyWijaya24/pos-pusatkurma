@@ -60,7 +60,8 @@
                                name="search"
                                value="{{ $search }}"
                                placeholder="Cari No. WA (08 / 628), Nama, atau Kode Member..."
-                               class="flex-1 min-w-[240px] py-2.5 px-3.5 text-sm font-semibold border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:border-emerald-500 focus:ring-emerald-500">
+                               style="min-width: 240px;"
+                               class="flex-1 py-2.5 px-3.5 text-sm font-semibold border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:border-emerald-500 focus:ring-emerald-500">
 
                         <select name="tier" class="py-2.5 px-3.5 text-sm font-semibold border border-slate-200 rounded-xl bg-slate-50 focus:border-emerald-500 focus:ring-emerald-500">
                             <option value="all" {{ $tierFilter === 'all' ? 'selected' : '' }}>Semua Tier</option>

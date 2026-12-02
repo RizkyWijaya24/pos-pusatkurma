@@ -91,6 +91,133 @@ class RepackController extends Controller
     }
 
     /**
+     * Halaman Quick Repack terkunci untuk Kasir (hanya di cabang sendiri & wajib ikut ProductConversion).
+     */
+    public function kasirPage()
+    {
+        $kasir = auth()->user();
+        $myLocation = StockLocation::active()
+            ->where('name', $kasir->branch)
+            ->first();
+
+        $stockByProduct = collect();
+        if ($myLocation) {
+            $stockByProduct = \App\Models\ProductStock::where('location_id', $myLocation->id)
+                ->pluck('stock', 'product_id');
+        }
+
+        $conversions = ProductConversion::with(['sourceProduct', 'targetProduct'])
+            ->whereHas('sourceProduct', fn ($q) => $q->where('is_active', true))
+            ->whereHas('targetProduct', fn ($q) => $q->where('is_active', true))
+            ->get()
+            ->map(function ($conv) use ($stockByProduct) {
+                return [
+                    'id' => $conv->id,
+                    'conversion_rate' => (float) $conv->conversion_rate,
+                    'source_id' => $conv->source_product_id,
+                    'source_name' => $conv->sourceProduct->name,
+                    'source_sku' => $conv->sourceProduct->sku,
+                    'source_unit' => $conv->sourceProduct->price_unit,
+                    'source_stock' => (float) ($stockByProduct[$conv->source_product_id] ?? 0),
+                    'target_id' => $conv->target_product_id,
+                    'target_name' => $conv->targetProduct->name,
+                    'target_sku' => $conv->targetProduct->sku,
+                    'target_unit' => $conv->targetProduct->price_unit,
+                    'target_stock' => (float) ($stockByProduct[$conv->target_product_id] ?? 0),
+                ];
+            })
+            ->sortBy('source_name')
+            ->values();
+
+        $recentRepacks = $myLocation
+            ? RepackLog::with(['sourceProduct', 'creator', 'items.targetProduct'])
+                ->where('location_id', $myLocation->id)
+                ->latest()
+                ->take(15)
+                ->get()
+            : collect();
+
+        return view('kasir.repack', compact('kasir', 'myLocation', 'conversions', 'recentRepacks'));
+    }
+
+    /**
+     * Proses repack terkunci oleh Kasir (lokasi = cabang kasir, target & hasil = dikunci ProductConversion, cost_price global tidak diubah).
+     */
+    public function kasirStore(Request $request)
+    {
+        $kasir = auth()->user();
+        $myLocation = StockLocation::active()
+            ->where('name', $kasir->branch)
+            ->first();
+
+        if (!$myLocation) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Lokasi cabang Anda (' . ($kasir->branch ?? '-') . ') tidak ditemukan atau nonaktif. Hubungi Admin.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'conversion_id' => 'required|exists:product_conversions,id',
+            'source_quantity' => 'required|numeric|min:0.01',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        $conversion = ProductConversion::with(['sourceProduct', 'targetProduct'])
+            ->findOrFail((int) $validated['conversion_id']);
+
+        if (!$conversion->sourceProduct || !$conversion->sourceProduct->is_active || !$conversion->targetProduct || !$conversion->targetProduct->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Produk sumber atau produk target sedang nonaktif dan tidak dapat di-repack.',
+            ], 422);
+        }
+
+        $rate = (float) $conversion->conversion_rate;
+        if ($rate <= 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Rasio konversi produk tidak valid. Hubungi Admin.',
+            ], 422);
+        }
+
+        $sourceQty = round((float) $validated['source_quantity'], 4);
+        $targetQty = round($sourceQty * $rate, 4);
+        if ($targetQty <= 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hasil kuantitas target terlalu kecil.',
+            ], 422);
+        }
+
+        try {
+            $repackLog = $this->stockService->repackProduct(
+                $myLocation->id,
+                $conversion->source_product_id,
+                $sourceQty,
+                [[
+                    'target_product_id' => $conversion->target_product_id,
+                    'target_quantity' => $targetQty,
+                    'additional_packaging_cost' => 0,
+                ]],
+                $kasir->id,
+                trim((string) ($validated['notes'] ?? '')) ?: 'Repack cabang oleh Kasir (' . $myLocation->name . ')',
+                false
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => "Repack {$repackLog->repack_code} berhasil! -{$sourceQty} {$conversion->sourceProduct->price_unit} -> +{$targetQty} {$conversion->targetProduct->price_unit}.",
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
      * API Endpoint: Ambil daftar konversi untuk produk tertentu (AJAX).
      */
     public function getConversions(Product $product)

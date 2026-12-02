@@ -58,6 +58,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/stock-request', [\App\Http\Controllers\StockTransferController::class, 'kasirRequestStore'])->name('stock-request.store');
         Route::post('/stock-request/{stockTransfer}/cancel', [\App\Http\Controllers\StockTransferController::class, 'cancel'])->name('stock-request.cancel');
 
+        // ── Kasir: Repack / Pecah Stok Terkunci ──────────────────
+        Route::get('/repack', [\App\Http\Controllers\RepackController::class, 'kasirPage'])->name('repack.index');
+        Route::post('/repack', [\App\Http\Controllers\RepackController::class, 'kasirStore'])->name('repack.store');
+
         // ── Kasir: Member & Loyalty (WA-First) ──────────────────
         Route::get('/members/search', [\App\Http\Controllers\MemberController::class, 'search'])->name('members.search');
         Route::post('/members/quick-store', [\App\Http\Controllers\MemberController::class, 'quickStore'])->name('members.quick-store');

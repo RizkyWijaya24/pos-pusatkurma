@@ -203,7 +203,7 @@
             </div>
 
             <!-- Referrals & Recent Transactions -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="bg-white rounded-3xl border border-slate-100 shadow-sm p-5 space-y-3">
                     <h3 class="font-extrabold text-slate-800 text-sm">Member yang Direkomendasikan ({{ $referrals->count() }})</h3>
                     <div class="divide-y divide-slate-100 text-xs">

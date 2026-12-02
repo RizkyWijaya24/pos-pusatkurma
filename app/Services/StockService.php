@@ -1029,13 +1029,19 @@ class StockService
         float $sourceQty,
         array $targets,
         int $userId,
-        string $notes = ''
+        string $notes = '',
+        bool $updateTargetCostPrice = true
     ): \App\Models\RepackLog {
-        return DB::transaction(function () use ($locationId, $sourceProductId, $sourceQty, $targets, $userId, $notes) {
+        $repackLog = DB::transaction(function () use ($locationId, $sourceProductId, $sourceQty, $targets, $userId, $notes, $updateTargetCostPrice) {
             $sourceProduct = Product::findOrFail($sourceProductId);
 
-            // 1. Validasi stok sumber & potong stok di lokasi terpilih
-            $sourcePs = ProductStock::getOrCreate($sourceProductId, $locationId);
+            // 1. Validasi stok sumber & potong stok di lokasi terpilih (lock baris stok)
+            ProductStock::getOrCreate($sourceProductId, $locationId);
+            $sourcePs = ProductStock::where('product_id', $sourceProductId)
+                ->where('location_id', $locationId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
             if ($sourcePs->stock < $sourceQty) {
                 throw new \Exception(
                     "Stok {$sourceProduct->name} tidak mencukupi untuk di-repack. " .
@@ -1158,13 +1164,19 @@ class StockService
 
                 $this->syncGlobalStock($targetProduct);
 
-                // Update cost price produk hasil repack di database
-                $targetProduct->update([
-                    'cost_price' => $calculatedCostPrice
-                ]);
+                // Update cost price produk hasil repack hanya jika diizinkan (Admin)
+                if ($updateTargetCostPrice) {
+                    $targetProduct->update([
+                        'cost_price' => $calculatedCostPrice
+                    ]);
+                }
             }
 
             return $repackLog;
         });
+
+        \App\Support\PosCache::flushProducts();
+
+        return $repackLog;
     }
 }
