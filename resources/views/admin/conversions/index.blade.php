@@ -184,18 +184,114 @@
                         </div>
                     </div>
 
-                    {{-- Conversion Rate Input --}}
-                    <div>
-                        <label class="block text-xs font-bold text-slate-500 dark:text-purple-300 uppercase tracking-wider mb-2"> Rasio Konversi</label>
-                        <div class="relative">
-                            <input type="number" step="0.0001" min="0.0001" name="conversion_rate" value="{{ old('conversion_rate', '10.00') }}" required
-                                   placeholder="Contoh: 10 atau 3"
-                                   class="w-full bg-slate-50 dark:bg-dp-900 border border-slate-200 dark:border-dp-700 text-slate-800 dark:text-purple-100 rounded-xl px-4 py-3 text-sm focus:border-emerald-500 focus:ring-emerald-500 focus:outline-none shadow-inner">
+                    {{-- Conversion Rate Input + Smart Helper --}}
+                    <div class="space-y-3">
+                        <label class="block text-xs font-bold text-slate-500 dark:text-purple-300 uppercase tracking-wider">
+                            Hasil Konversi (Otomatis / Manual) <span class="text-rose-500">*</span>
+                        </label>
+
+                        {{-- Kalimat alami: 1 [Asal] = [input] [Target] --}}
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-dp-900 border border-slate-200 dark:border-dp-700 space-y-2.5">
+                            <div class="flex items-center gap-2">
+                                <span class="shrink-0 px-2.5 py-2 rounded-xl bg-white dark:bg-dp-800 border border-slate-200 dark:border-dp-700 text-xs font-extrabold text-slate-700 dark:text-purple-200 uppercase"
+                                      x-text="'1 ' + (selectedSource ? selectedSource.price_unit : 'Asal') + ' ='"></span>
+                                <input type="number"
+                                       step="0.0001"
+                                       min="0.0001"
+                                       name="conversion_rate"
+                                       x-model="conversionRate"
+                                       required
+                                       placeholder="Misal: 3000 atau 10"
+                                       class="w-full bg-white dark:bg-dp-800 border border-slate-200 dark:border-dp-700 text-slate-900 dark:text-purple-100 rounded-xl px-3 py-2 text-base font-black text-center focus:border-emerald-500 focus:ring-emerald-500 focus:outline-none">
+                                <span class="shrink-0 px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-extrabold text-emerald-800 dark:text-emerald-300 uppercase"
+                                      x-text="selectedTarget ? selectedTarget.price_unit : 'Target'"></span>
+                            </div>
+
+                            {{-- Quick Presets sesuai satuan target --}}
+                            <template x-if="selectedTarget && selectedTarget.price_unit.toLowerCase() === 'gram'">
+                                <div class="flex flex-wrap gap-1.5">
+                                    <span class="text-[10px] font-bold text-slate-400 self-center mr-1">Cepat:</span>
+                                    <button type="button" @click="conversionRate = '1000'" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-slate-700">1 Kg (1.000g)</button>
+                                    <button type="button" @click="conversionRate = '3000'" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-slate-700">3 Kg (3.000g)</button>
+                                    <button type="button" @click="conversionRate = '5000'" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-slate-700">5 Kg (5.000g)</button>
+                                    <button type="button" @click="conversionRate = '10000'" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-slate-700">10 Kg (10.000g)</button>
+                                </div>
+                            </template>
+                            <template x-if="selectedTarget && selectedTarget.price_unit.toLowerCase() !== 'gram'">
+                                <div class="flex flex-wrap gap-1.5">
+                                    <span class="text-[10px] font-bold text-slate-400 self-center mr-1">Cepat:</span>
+                                    <button type="button" @click="conversionRate = '3'" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-slate-700">3</button>
+                                    <button type="button" @click="conversionRate = '5'" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-slate-700">5</button>
+                                    <button type="button" @click="conversionRate = '10'" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-slate-700">10</button>
+                                    <button type="button" @click="conversionRate = '12'" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-slate-700">12</button>
+                                    <button type="button" @click="conversionRate = '20'" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 text-[11px] font-bold text-slate-700">20</button>
+                                </div>
+                            </template>
                         </div>
-                        <p class="text-[10px] text-slate-400 mt-1 font-semibold leading-relaxed">
-                            Berapa unit target yang dihasilkan dari 1 unit produk asal. <br>
-                            <em>(Contoh: Jika 1 Dus = 10 Kg, maka rasionya adalah 10)</em>
-                        </p>
+
+                        {{-- Kalkulator Bantu Hitung Berat / Kemasan --}}
+                        <div class="p-3.5 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/40 space-y-2.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[11px] font-extrabold text-emerald-900 dark:text-emerald-300 uppercase">Kalkulator Bantu Hitung</span>
+                                <button type="button"
+                                        @click="showCalculator = !showCalculator"
+                                        class="text-[11px] font-bold text-emerald-700 hover:underline"
+                                        x-text="showCalculator ? 'Tutup' : 'Buka Kalkulator'"></button>
+                            </div>
+
+                            <div x-show="showCalculator" class="space-y-2.5">
+                                <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1"
+                                               x-text="'Berat/Isi 1 ' + (selectedSource ? selectedSource.price_unit : 'Asal')"></label>
+                                        <input type="number" step="0.01" min="0" x-model="calcSourceWeight" @input="applyWeightCalculator()"
+                                               placeholder="Misal: 5"
+                                               class="w-full bg-white dark:bg-dp-800 border border-slate-200 dark:border-dp-700 rounded-lg px-2.5 py-1.5 text-xs font-bold">
+                                    </div>
+                                    <div>
+                                        <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Satuan Berat Asal</label>
+                                        <select x-model="calcSourceWeightUnit" @change="applyWeightCalculator()"
+                                                class="w-full bg-white dark:bg-dp-800 border border-slate-200 dark:border-dp-700 rounded-lg px-2.5 py-1.5 text-xs font-bold">
+                                            <option value="kg">Kilogram (Kg)</option>
+                                            <option value="gram">Gram (g)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <template x-if="selectedTarget && !['gram', 'kg'].includes(selectedTarget.price_unit.toLowerCase())">
+                                    <div>
+                                        <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1"
+                                               x-text="'Berat Bersih per 1 ' + selectedTarget.price_unit + ' Target (Gram)'"></label>
+                                        <input type="number" step="1" min="1" x-model="calcTargetGrams" @input="applyWeightCalculator()"
+                                               placeholder="Misal: 500 (untuk kemasan 500g)"
+                                               class="w-full bg-white dark:bg-dp-800 border border-slate-200 dark:border-dp-700 rounded-lg px-2.5 py-1.5 text-xs font-bold">
+                                    </div>
+                                </template>
+
+                                <p class="text-[10px] text-emerald-800 dark:text-emerald-300 font-semibold leading-snug">
+                                    Isi angka di atas (misal 1 Dus = <strong>5 Kg</strong> dibagi kemasan <strong>500 gram</strong>), rasio langsung terisi otomatis menjadi <strong>10</strong>.
+                                </p>
+                            </div>
+                        </div>
+
+                        {{-- Live Preview & Simulasi HPP Modal --}}
+                        <template x-if="selectedSource && selectedTarget && parseFloat(conversionRate) > 0">
+                            <div class="p-3.5 rounded-2xl bg-slate-100/80 dark:bg-dp-900 border border-slate-200 dark:border-dp-700 space-y-1.5 text-xs">
+                                <div class="font-bold text-slate-800 dark:text-purple-100 leading-snug">
+                                    Artinya: buka <span class="text-rose-600">1 <span x-text="selectedSource.price_unit"></span></span>
+                                    <span x-text="selectedSource.name"></span> &rarr;
+                                    jadi <span class="text-emerald-700">+<span x-text="formatRatePreview(conversionRate)"></span> <span x-text="selectedTarget.price_unit"></span></span>
+                                    <span x-text="selectedTarget.name"></span>.
+                                </div>
+                                <template x-if="selectedSource.cost_price > 0">
+                                    <div class="text-[11px] font-semibold text-slate-500 flex justify-between pt-1 border-t border-slate-200/70">
+                                        <span>Simulasi Modal Target:</span>
+                                        <span class="font-extrabold text-slate-700 dark:text-purple-200"
+                                              x-text="'Rp ' + Math.round(selectedSource.cost_price / parseFloat(conversionRate)).toLocaleString('id-ID') + ' / ' + selectedTarget.price_unit"></span>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
                     </div>
 
                     <button type="submit" 
@@ -214,11 +310,19 @@ function conversionState() {
     return {
         sourceSearch: '',
         sourceProductId: '',
+        selectedSource: null,
         showSourceDropdown: false,
         
         targetSearch: '',
         targetProductId: '',
+        selectedTarget: null,
         showTargetDropdown: false,
+
+        conversionRate: '{{ old('conversion_rate', '10') }}',
+        showCalculator: true,
+        calcSourceWeight: '',
+        calcSourceWeightUnit: 'kg',
+        calcTargetGrams: '',
         
         allProducts: {!! json_encode($products->map(function($p) {
             return [
@@ -226,6 +330,8 @@ function conversionState() {
                 'name' => $p->name,
                 'sku' => $p->sku,
                 'price_unit' => $p->price_unit,
+                'weight_grams' => (int) ($p->weight_grams ?? 0),
+                'cost_price' => (int) ($p->cost_price ?? 0),
             ];
         })) !!},
         
@@ -243,13 +349,13 @@ function conversionState() {
             if (oldSourceId) {
                 const found = this.allProducts.find(p => p.id == oldSourceId);
                 if (found) {
-                    this.selectSource(found);
+                    this.selectSource(found, false);
                 }
             }
             if (oldTargetId) {
                 const found = this.allProducts.find(p => p.id == oldTargetId);
                 if (found) {
-                    this.selectTarget(found);
+                    this.selectTarget(found, false);
                 }
             }
         },
@@ -276,16 +382,86 @@ function conversionState() {
             }
         },
         
-        selectSource(product) {
+        selectSource(product, shouldSuggest = true) {
             this.sourceProductId = product.id;
+            this.selectedSource = product;
             this.sourceSearch = `${product.name} (${product.sku}) [${product.price_unit.toUpperCase()}]`;
             this.showSourceDropdown = false;
+
+            if (product.weight_grams > 0) {
+                if (product.weight_grams >= 1000) {
+                    this.calcSourceWeightUnit = 'kg';
+                    this.calcSourceWeight = String(Math.round((product.weight_grams / 1000) * 10000) / 10000);
+                } else {
+                    this.calcSourceWeightUnit = 'gram';
+                    this.calcSourceWeight = String(product.weight_grams);
+                }
+            }
+            if (shouldSuggest) this.autoSuggestRate();
         },
         
-        selectTarget(product) {
+        selectTarget(product, shouldSuggest = true) {
             this.targetProductId = product.id;
+            this.selectedTarget = product;
             this.targetSearch = `${product.name} (${product.sku}) [${product.price_unit.toUpperCase()}]`;
             this.showTargetDropdown = false;
+
+            if (product.weight_grams > 0 && !['gram', 'kg'].includes(product.price_unit.toLowerCase())) {
+                this.calcTargetGrams = String(product.weight_grams);
+            }
+            if (shouldSuggest) this.autoSuggestRate();
+        },
+
+        autoSuggestRate() {
+            if (!this.selectedSource || !this.selectedTarget) return;
+            const sUnit = String(this.selectedSource.price_unit || '').toLowerCase();
+            const tUnit = String(this.selectedTarget.price_unit || '').toLowerCase();
+            const sGrams = parseFloat(this.selectedSource.weight_grams || 0);
+            const tGrams = parseFloat(this.selectedTarget.weight_grams || 0);
+
+            if (sUnit === 'kg' && tUnit === 'gram') {
+                this.conversionRate = '1000';
+                return;
+            }
+            if (sUnit === 'gram' && tUnit === 'kg') {
+                this.conversionRate = '0.001';
+                return;
+            }
+            if (sGrams > 0 && tUnit === 'gram') {
+                this.conversionRate = String(sGrams);
+                return;
+            }
+            if (sGrams > 0 && tUnit === 'kg') {
+                this.conversionRate = String(Math.round((sGrams / 1000) * 10000) / 10000);
+                return;
+            }
+            if (sGrams > 0 && tGrams > 0 && !['gram', 'kg'].includes(tUnit)) {
+                this.conversionRate = String(Math.round((sGrams / tGrams) * 10000) / 10000);
+            }
+        },
+
+        applyWeightCalculator() {
+            const rawSrc = parseFloat(this.calcSourceWeight || 0);
+            if (!rawSrc || rawSrc <= 0 || !this.selectedTarget) return;
+            const totalGrams = this.calcSourceWeightUnit === 'kg' ? rawSrc * 1000 : rawSrc;
+            const tUnit = String(this.selectedTarget.price_unit || '').toLowerCase();
+
+            if (tUnit === 'gram') {
+                this.conversionRate = String(Math.round(totalGrams * 10000) / 10000);
+            } else if (tUnit === 'kg') {
+                this.conversionRate = String(Math.round((totalGrams / 1000) * 10000) / 10000);
+            } else {
+                const perPackGrams = parseFloat(this.calcTargetGrams || 0);
+                if (perPackGrams > 0) {
+                    this.conversionRate = String(Math.round((totalGrams / perPackGrams) * 10000) / 10000);
+                }
+            }
+        },
+
+        formatRatePreview(val) {
+            const n = parseFloat(val || 0);
+            if (isNaN(n)) return '0';
+            return n.toLocaleString('id-ID', { maximumFractionDigits: 4 });
         }
     };
 }

@@ -92,6 +92,7 @@
             settledDpResult: null,
 
             loyaltySettings: JSON.parse(document.getElementById('loyalty-settings-data')?.textContent || '{}'),
+            memberPanelOpen: false,
             memberSearch: '',
             memberResults: [],
             isSearchingMember: false,
@@ -965,6 +966,7 @@
                 this.cardDigits = '';
                 this.selectedAffiliateId = '';
                 this.selectedMember = null;
+                this.memberPanelOpen = false;
                 this.memberSearch = '';
                 this.memberResults = [];
                 this.redeemPointsInput = '';
@@ -1506,6 +1508,7 @@
 
             selectMember(member) {
                 this.selectedMember = member;
+                this.memberPanelOpen = false;
                 this.memberSearch = '';
                 this.memberResults = [];
                 this.redeemPointsInput = '';
@@ -1729,15 +1732,38 @@
             </div>
 
             <!-- RIGHT SIDE: Cart System (4 cols on desktop, stacks below on mobile) -->
-            <div class="lg:col-span-4 bg-white p-6 rounded-3xl border border-slate-100 shadow-lg flex flex-col justify-between h-[calc(100vh-160px)] lg:h-[calc(100vh-140px)] min-h-[500px] sticky top-6">
+            <style>
+                .kasir-cart-panel {
+                    height: auto;
+                }
+                .kasir-cart-items {
+                    min-height: 180px;
+                    max-height: 55vh;
+                    overflow-y: auto;
+                }
+                @media (min-width: 1024px) {
+                    .kasir-cart-panel {
+                        height: calc(100vh - 140px);
+                        min-height: 540px;
+                        position: sticky;
+                        top: 1.5rem;
+                    }
+                    .kasir-cart-items {
+                        flex: 1 1 0%;
+                        min-height: 120px;
+                        max-height: none;
+                    }
+                }
+            </style>
+            <div class="lg:col-span-4 bg-white p-4 sm:p-6 rounded-3xl border border-slate-100 shadow-lg flex flex-col justify-between kasir-cart-panel">
                 
                 <!-- Cart Header -->
-                <div class="flex justify-between items-center pb-4 border-b border-slate-100">
+                <div class="flex justify-between items-center pb-3 border-b border-slate-100">
                     <div class="flex items-center gap-2">
                         <svg class="h-5 w-5 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
                         </svg>
-                        <h3 class="font-extrabold text-slate-800 text-lg">Keranjang Belanja</h3>
+                        <h3 class="font-extrabold text-slate-800 text-base sm:text-lg">Keranjang Belanja</h3>
                     </div>
                     <div class="flex items-center gap-2">
                         <button type="button" 
@@ -1751,32 +1777,65 @@
                     </div>
                 </div>
 
-                <!-- WA-First Member & Loyalty Bar -->
-                <div class="mt-3 p-3 rounded-2xl border transition-all"
-                     :class="selectedMember ? (selectedMember.tier === 'reseller' ? 'bg-amber-50/70 border-amber-200' : 'bg-emerald-50/70 border-emerald-200') : 'bg-slate-50 border-slate-200'">
-                    <template x-if="!selectedMember">
-                        <div class="flex flex-col gap-2 relative">
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Pelanggan / Member (WA-First)</span>
+                <!-- WA-First Member & Loyalty Bar (Ringkas & Collapsible agar daftar belanja leluasa di mobile) -->
+                <div class="mt-2.5 px-3 py-2 rounded-xl border transition-all relative"
+                     :class="selectedMember ? (selectedMember.tier === 'reseller' ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200') : 'bg-slate-50 border-slate-200'">
+                    <template x-if="!selectedMember && !memberPanelOpen">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                                </svg>
+                                <span class="text-xs font-bold text-slate-600 truncate">Member: Umum</span>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button"
+                                        @click="memberPanelOpen = true; $nextTick(() => $refs.memberSearchInput && $refs.memberSearchInput.focus())"
+                                        class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-[11px] font-bold text-slate-700 hover:text-emerald-800 transition">
+                                    Cari WA
+                                </button>
                                 <button type="button"
                                         @click="showQuickMemberModal = true; quickMemberForm = { name: '', phone: '', referral_code: '' }"
-                                        class="text-[11px] font-extrabold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer">
-                                    + Daftar Member Kilat
+                                        class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-[11px] font-bold text-white transition">
+                                    + Kilat
                                 </button>
+                            </div>
+                        </div>
+                    </template>
+
+                    <template x-if="!selectedMember && memberPanelOpen">
+                        <div class="flex flex-col gap-2 relative">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Cari Member (WA / Nama)</span>
+                                <div class="flex items-center gap-2.5">
+                                    <button type="button"
+                                            @click="showQuickMemberModal = true; quickMemberForm = { name: '', phone: '', referral_code: '' }"
+                                            class="text-[11px] font-extrabold text-emerald-700 hover:underline cursor-pointer">
+                                        + Daftar Kilat
+                                    </button>
+                                    <button type="button"
+                                            @click="memberPanelOpen = false; memberSearch = ''; memberResults = []"
+                                            class="text-[11px] font-bold text-slate-500 hover:text-slate-700">
+                                        Tutup
+                                    </button>
+                                </div>
                             </div>
                             <div class="relative">
                                 <input type="text"
+                                       x-ref="memberSearchInput"
                                        x-model="memberSearch"
                                        @input.debounce.300ms="searchMembers()"
-                                       placeholder="Cari No. WA / Nama / Kode Member..."
-                                       class="w-full py-2 pl-8 pr-8 text-xs font-semibold rounded-xl border border-slate-200 bg-white text-slate-800 focus:border-emerald-500 focus:ring-emerald-500 shadow-inner">
-                                <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                       placeholder="Ketik No. WA / Nama / Kode..."
+                                       style="padding-left: 2.25rem; padding-right: 2.5rem;"
+                                       class="w-full py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white text-slate-800 focus:border-emerald-500 focus:ring-emerald-500 shadow-inner">
+                                <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
                                 </svg>
                                 <span x-show="isSearchingMember" class="text-[10px] font-bold text-emerald-600 absolute right-2.5 top-1/2 -translate-y-1/2">Cari...</span>
                             </div>
                             <div x-show="memberResults.length > 0"
-                                 class="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-slate-200 rounded-xl shadow-xl max-h-52 overflow-y-auto divide-y divide-slate-100">
+                                 style="max-height: 210px;"
+                                 class="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-slate-200 rounded-xl shadow-xl overflow-y-auto divide-y divide-slate-100">
                                 <template x-for="m in memberResults" :key="m.id">
                                     <button type="button"
                                             @click="selectMember(m)"
@@ -1803,22 +1862,17 @@
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="text-xs font-black text-slate-900 truncate" x-text="selectedMember.name"></span>
                                     <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase"
-                                          :class="selectedMember.tier === 'reseller' ? 'bg-amber-200/80 text-amber-900' : 'bg-emerald-200/80 text-emerald-900'"
-                                          x-text="selectedMember.tier === 'reseller' ? 'Reseller (Harga Grosir)' : 'Retail Loyalty'"></span>
-                                </div>
-                                <div class="text-[11px] font-mono text-slate-600 mt-0.5 flex items-center gap-2 flex-wrap">
-                                    <span x-text="selectedMember.phone_normalized"></span>
+                                          :class="selectedMember.tier === 'reseller' ? 'bg-amber-200 text-amber-900' : 'bg-emerald-200 text-emerald-900'"
+                                          x-text="selectedMember.tier === 'reseller' ? 'Reseller' : 'Retail'"></span>
                                     <template x-if="selectedMember.tier !== 'reseller'">
-                                        <span class="font-sans font-extrabold text-emerald-700" x-text="'Saldo: ' + Number(selectedMember.points_balance || 0).toLocaleString('id-ID') + ' poin'"></span>
-                                    </template>
-                                    <template x-if="selectedMember.tier === 'reseller'">
-                                        <span class="font-sans font-bold text-amber-700">Tier reseller aktif (non-poin)</span>
+                                        <span class="text-[11px] font-extrabold text-emerald-700" x-text="Number(selectedMember.points_balance || 0).toLocaleString('id-ID') + ' pt'"></span>
                                     </template>
                                 </div>
+                                <div class="text-[10px] font-mono text-slate-500 truncate" x-text="selectedMember.phone_normalized"></div>
                             </div>
                             <button type="button"
                                     @click="clearSelectedMember()"
-                                    class="shrink-0 px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-rose-600 hover:border-rose-200 text-[11px] font-bold transition">
+                                    class="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-rose-600 hover:border-rose-200 text-[11px] font-bold transition">
                                 Lepas
                             </button>
                         </div>
@@ -1826,7 +1880,7 @@
                 </div>
 
                 <!-- Cart Items list -->
-                <div class="flex-grow overflow-y-auto my-4 pr-1 flex flex-col gap-4">
+                <div class="my-3 pr-1 flex flex-col gap-3 kasir-cart-items">
                     <!-- Empty Cart State -->
                     <template x-if="cart.length === 0">
                         <div class="flex flex-col items-center justify-center h-full text-slate-400 gap-2 py-8">
