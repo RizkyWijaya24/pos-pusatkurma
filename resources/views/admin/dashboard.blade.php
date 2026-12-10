@@ -1836,6 +1836,7 @@
 
         addWholesaleItem() {
             this.wholesaleForm.items.push({
+                product_id: null,
                 name: '',
                 qty: 1,
                 price_unit: 'pcs',
@@ -1884,6 +1885,7 @@
         selectWholesaleProduct(idx, product) {
             const item = this.wholesaleForm.items[idx];
             if (item) {
+                item.product_id = product.id;
                 item.name = product.name;
                 item.base_unit = product.price_unit || 'pcs';
                 
@@ -2001,6 +2003,7 @@
                     const itemsData = this.wholesaleForm.items
                         .filter(item => item.name.trim() !== '')
                         .map(item => ({
+                            product_id: item.product_id || null,
                             name: item.name,
                             qty: parseFloat(item.qty) || 1,
                             price_unit: item.price_unit,
@@ -2191,6 +2194,11 @@
                         this.editWholesaleForm.paymentReceived = (trx.payment_method === 'Piutang / Tempo') ? (data.dp_amount || 0) : 0;
                         this.editWholesaleForm.skip_stock_deduction = !!trx.skip_stock_deduction;
                         this.editWholesaleForm.items = data.items.map(item => ({
+                            product_id: item.product_id || null,
+                            original_product_id: item.product_id || null,
+                            original_name: item.name,
+                            current_product_name: item.current_product_name || null,
+                            cost_source: item.cost_source || '',
                             name: item.name,
                             qty: item.qty,
                             price_unit: item.price_unit,
@@ -2220,6 +2228,11 @@
 
         addEditWholesaleItem() {
             this.editWholesaleForm.items.push({
+                product_id: null,
+                original_product_id: null,
+                original_name: '',
+                current_product_name: null,
+                cost_source: '',
                 name: '',
                 qty: 1,
                 price_unit: 'pcs',
@@ -2241,6 +2254,9 @@
         selectEditWholesaleProduct(idx, product) {
             const item = this.editWholesaleForm.items[idx];
             if (item) {
+                item.product_id = product.id;
+                item.current_product_name = product.name;
+                item.cost_source = 'master';
                 item.name = product.name;
                 item.base_unit = product.price_unit || 'pcs';
 
@@ -2320,6 +2336,7 @@
                             : this.calculateEditWholesaleGrandTotal(),
                         skip_stock_deduction: !!this.editWholesaleForm.skip_stock_deduction,
                         items: validItems.map(item => ({
+                            product_id: item.product_id || null,
                             name: item.name,
                             qty: parseFloat(item.qty) || 1,
                             price_unit: item.price_unit,
@@ -5181,10 +5198,15 @@
                                             <div class="w-full relative">
                                                 <input type="text" 
                                                        x-model="item.name" 
-                                                       @input="item.showSuggestions = true; item.activeSuggestionIndex = -1"
+                                                       @input="item.showSuggestions = true; item.activeSuggestionIndex = -1; if (item.name !== item.original_name) { item.product_id = null; item.current_product_name = null; } else { item.product_id = item.original_product_id; }"
                                                        @focus="item.showSuggestions = true"
                                                        placeholder="Ketik nama produk..." 
                                                        class="w-full border-slate-200 rounded-lg text-xs font-bold py-2 px-3 focus:border-emerald-500 focus:ring-emerald-500 shadow-sm">
+                                                <template x-if="item.current_product_name && item.current_product_name !== item.name">
+                                                    <div class="mt-1 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 truncate"
+                                                         :title="'Nama di Master saat ini: ' + item.current_product_name"
+                                                         x-text="'Ganti nama → Master: ' + item.current_product_name"></div>
+                                                </template>
                                                 
                                                 <!-- Dropdown suggestions (Lebar & Tidak Kepotong) -->
                                                 <div x-show="item.showSuggestions && getWholesaleSuggestions(item.name).length > 0" 
@@ -5232,12 +5254,24 @@
                                             </div>
 
                                             <!-- Harga Modal -->
-                                            <div class="w-full relative flex items-center">
-                                                <input type="number" 
-                                                       x-model="item.cost_price" 
-                                                       placeholder="Modal..." 
-                                                       class="w-full border-slate-200 rounded-lg text-xs font-bold py-2 px-2.5 focus:border-emerald-500 focus:ring-emerald-500 text-right pr-12">
-                                                <span class="absolute right-2 text-[9px] font-black text-slate-400 uppercase pointer-events-none" x-text="'/' + (item.price_unit || 'pcs')"></span>
+                                            <div class="w-full flex flex-col gap-0.5">
+                                                <div class="w-full relative flex items-center">
+                                                    <input type="number" 
+                                                           x-model="item.cost_price" 
+                                                           placeholder="Modal..." 
+                                                           :class="parseFloat(item.cost_price || 0) > parseFloat(item.selling_price || 0) && parseFloat(item.selling_price || 0) > 0 ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-200'"
+                                                           class="w-full rounded-lg text-xs font-bold py-2 px-2.5 focus:border-emerald-500 focus:ring-emerald-500 text-right pr-12">
+                                                    <span class="absolute right-2 text-[9px] font-black text-slate-400 uppercase pointer-events-none" x-text="'/' + (item.price_unit || 'pcs')"></span>
+                                                </div>
+                                                <template x-if="parseFloat(item.cost_price || 0) > parseFloat(item.selling_price || 0) && parseFloat(item.selling_price || 0) > 0">
+                                                    <span class="text-[9px] font-extrabold text-rose-600 text-right">Modal &gt; Harga Jual!</span>
+                                                </template>
+                                                <template x-if="item.cost_source === 'snapshot'">
+                                                    <span class="text-[9px] font-bold text-emerald-700 text-right">Modal tgl transaksi</span>
+                                                </template>
+                                                <template x-if="item.cost_source === 'historical_purchase' || item.cost_source === 'historical_repack' || item.cost_source === 'trx_total_cost'">
+                                                    <span class="text-[9px] font-bold text-sky-700 text-right">Modal historis tgl nota</span>
+                                                </template>
                                             </div>
 
                                             <!-- Delete Row Button -->

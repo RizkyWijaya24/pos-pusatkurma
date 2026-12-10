@@ -1626,6 +1626,7 @@ class TransactionController extends Controller
             'transaction_date' => 'nullable|date',
             'skip_stock_deduction' => 'nullable|boolean',
             'items' => 'required|array|min:1',
+            'items.*.product_id' => 'nullable|integer',
             'items.*.name' => 'required|string',
             'items.*.qty' => 'required|numeric|min:0',
             'items.*.price_unit' => 'required|string',
@@ -1652,15 +1653,17 @@ class TransactionController extends Controller
             $transaction = DB::transaction(function () use ($request, $skipStock) {
                 // 1. Validate products & stock INSIDE DB::transaction (dengan lock stok)
                 $aggregatedItems = [];
-                foreach ($request->items as $item) {
-                    $product = \App\Models\Product::where('name', $item['name'])->lockForUpdate()->first();
+                $resolvedProductsByIdx = [];
+                foreach ($request->items as $idx => $item) {
+                    $product = $this->resolveWholesaleProduct($item, true);
                     if (!$product && !$skipStock) {
                         throw new \RuntimeException('Produk "' . $item['name'] . '" tidak ditemukan di database.');
                     }
+                    $resolvedProductsByIdx[$idx] = $product;
                     if ($product) {
-                        $pName = $product->name;
-                        if (!isset($aggregatedItems[$pName])) {
-                            $aggregatedItems[$pName] = [
+                        $pKey = (string) $product->id;
+                        if (!isset($aggregatedItems[$pKey])) {
+                            $aggregatedItems[$pKey] = [
                                 'product' => $product,
                                 'qty'     => 0.0,
                             ];
@@ -1677,7 +1680,7 @@ class TransactionController extends Controller
                             $convertedQty /= 1000;
                         }
 
-                        $aggregatedItems[$pName]['qty'] += $convertedQty;
+                        $aggregatedItems[$pKey]['qty'] += $convertedQty;
                     }
                 }
 
@@ -1764,14 +1767,14 @@ class TransactionController extends Controller
                     'updated_at'       => $txDate,
                 ]);
 
-                // 3. Potong stok cabang & catat log mutasi (di dalam transaksi yang sama)
+                // 3. Potong stok cabang & simpan snapshot item historis
+                $this->syncWholesaleTransactionItems($trx, $request->items, $resolvedProductsByIdx);
+
                 if (!$skipStock) {
                     $stockService = app(\App\Services\StockService::class);
-                    $itemNames    = collect($request->items)->pluck('name')->values()->toArray();
-                    $productsByName = \App\Models\Product::whereIn('name', $itemNames)->get()->keyBy('name');
 
-                    foreach ($request->items as $item) {
-                        $product = $productsByName->get($item['name']);
+                    foreach ($request->items as $idx => $item) {
+                        $product = $resolvedProductsByIdx[$idx] ?? null;
                         if ($product) {
                             $itemUnit    = strtolower(trim($item['price_unit'] ?? ''));
                             $productUnit = strtolower(trim($product->price_unit ?? ''));
@@ -1861,63 +1864,153 @@ class TransactionController extends Controller
         }
 
         $items = [];
-        if (!empty($transaction->items_summary)) {
+        $txDate = $transaction->created_at ?? now();
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('transaction_items')) {
+            $snapshotItems = $transaction->items()->with('product')->get();
+            if ($snapshotItems->isNotEmpty()) {
+                foreach ($snapshotItems as $snap) {
+                    $product = $snap->product;
+                    $unit = (string) $snap->unit;
+                    $qty = (float) $snap->qty;
+                    $price = (int) $snap->unit_price;
+                    $costPrice = (int) $snap->cost_price;
+
+                    $unitLower = strtolower(trim($unit));
+                    if (in_array($unitLower, ['gram', 'g', 'gr'], true)) {
+                        $qty = $qty / 1000;
+                        $unit = 'kg';
+                        $price = $price * 1000;
+                        $costPrice = $costPrice * 1000;
+                    }
+
+                    $items[] = [
+                        'product_id' => $snap->product_id,
+                        'name' => $snap->product_name,
+                        'current_product_name' => $product ? $product->name : null,
+                        'qty' => $qty,
+                        'price_unit' => $unit,
+                        'base_unit' => $product ? $product->price_unit : $unit,
+                        'selling_price' => $price,
+                        'cost_price' => $costPrice,
+                        'cost_source' => 'snapshot',
+                    ];
+                }
+            }
+        }
+
+        if (empty($items) && !empty($transaction->items_summary)) {
+            $saleLogs = \App\Models\StockAdjustmentLog::with('product')
+                ->where('reference_type', Transaction::class)
+                ->where('reference_id', $transaction->id)
+                ->where('type', 'sale')
+                ->orderBy('id')
+                ->get()
+                ->values();
+            $usedLogIds = [];
+
             $parts = explode(', ', $transaction->items_summary);
+            $validPartsCount = 0;
+            foreach ($parts as $p) {
+                $t = trim($p);
+                if ($t !== '' && !in_array($t, ['[Stok Sudah Didata]', '[Tanpa Potong Stok]', '[Piutang Manual]'], true)) {
+                    $validPartsCount++;
+                }
+            }
+
             foreach ($parts as $part) {
                 $trimmed = trim($part);
-                if (in_array($trimmed, ['[Stok Sudah Didata]', '[Tanpa Potong Stok]', '[Piutang Manual]'])) {
+                if ($trimmed === '' || in_array($trimmed, ['[Stok Sudah Didata]', '[Tanpa Potong Stok]', '[Piutang Manual]'], true)) {
                     continue;
                 }
 
                 if (preg_match('/^(.*?)\s*\((\d+(?:\.\d+)?)\s*([a-zA-Z\s]+)\s*x\s*(\d+)\)$/', $part, $matches)) {
                     $name = trim($matches[1]);
-                    $qty = floatval($matches[2]);
+                    $rawQty = floatval($matches[2]);
                     $unit = trim($matches[3]);
                     $price = intval($matches[4]);
 
                     $product = \App\Models\Product::where('name', $name)->first();
+                    if (!$product) {
+                        $matchedLog = $saleLogs->first(function ($log) use (&$usedLogIds, $rawQty, $unit) {
+                            if (in_array($log->id, $usedLogIds, true) || !$log->product) {
+                                return false;
+                            }
+                            $prodUnit = strtolower(trim($log->product->price_unit ?? ''));
+                            $uLower = strtolower(trim($unit));
+                            $expectedDeduct = $rawQty;
+                            if ($prodUnit === 'gram' && in_array($uLower, ['kg', 'kilogram'], true)) {
+                                $expectedDeduct *= 1000;
+                            } elseif (in_array($prodUnit, ['kg', 'kilogram'], true) && in_array($uLower, ['gram', 'g', 'gr'], true)) {
+                                $expectedDeduct /= 1000;
+                            }
+                            return abs(abs((float) $log->quantity_change) - $expectedDeduct) < 0.01;
+                        });
+                        if ($matchedLog) {
+                            $usedLogIds[] = $matchedLog->id;
+                            $product = $matchedLog->product;
+                        }
+                    }
+
                     $baseUnit = $product ? $product->price_unit : $unit;
+                    $qty = $rawQty;
 
                     // Jika unit di summary tersimpan sebagai gram, konversikan ke kg untuk edit form
                     $unitLower = strtolower($unit);
-                    if (in_array($unitLower, ['gram', 'g', 'gr'])) {
+                    if (in_array($unitLower, ['gram', 'g', 'gr'], true)) {
                         $qty = $qty / 1000;
                         $unit = 'kg';
                         $price = $price * 1000;
                     }
 
-                    // Tentukan cost_price
+                    // Tentukan cost_price historis pada tanggal transaksi
                     $costPrice = 0;
+                    $costSource = 'not_found';
                     if ($product) {
-                        $productCost = (int)$product->cost_price;
-                        if (strtolower($product->price_unit) === 'gram' && $unit === 'kg') {
-                            $costPrice = $productCost * 1000;
-                        } else {
-                            $costPrice = $productCost;
-                        }
+                        $hist = $this->resolveHistoricalProductCost($product, $txDate, $unit);
+                        $costPrice = $hist['cost'];
+                        $costSource = $hist['source'];
+                    }
+
+                    if (
+                        $validPartsCount === 1
+                        && $qty > 0
+                        && (int) $transaction->total_cost > 0
+                        && (int) $transaction->total_cost <= max((int) $transaction->total_price * 2, 10000000)
+                        && in_array($costSource, ['not_found', 'master_fallback'], true)
+                    ) {
+                        $costPrice = (int) round(((int) $transaction->total_cost) / $qty);
+                        $costSource = 'trx_total_cost';
                     }
 
                     $items[] = [
+                        'product_id' => $product?->id,
                         'name' => $name,
+                        'current_product_name' => $product ? $product->name : null,
                         'qty' => $qty,
                         'price_unit' => $unit,
                         'base_unit' => $baseUnit,
                         'selling_price' => $price,
                         'cost_price' => $costPrice,
+                        'cost_source' => $costSource,
                     ];
-                } else if (preg_match('/^(.*?)\s*\((\d+(?:\.\d+)?)\s*([a-zA-Z\s]+)\)$/', $part, $matches)) {
+                } elseif (preg_match('/^(.*?)\s*\((\d+(?:\.\d+)?)\s*([a-zA-Z\s]+)\)$/', $part, $matches)) {
                     $name = trim($matches[1]);
                     $qty = floatval($matches[2]);
                     $unit = trim($matches[3]);
                     $product = \App\Models\Product::where('name', $name)->first();
+                    $hist = $product ? $this->resolveHistoricalProductCost($product, $txDate, $unit) : ['cost' => 0, 'source' => 'not_found'];
 
                     $items[] = [
+                        'product_id' => $product?->id,
                         'name' => $name,
+                        'current_product_name' => $product ? $product->name : null,
                         'qty' => $qty,
                         'price_unit' => $unit,
                         'base_unit' => $product ? $product->price_unit : $unit,
                         'selling_price' => 0,
-                        'cost_price' => $product ? (int)$product->cost_price : 0,
+                        'cost_price' => $hist['cost'],
+                        'cost_source' => $hist['source'],
                     ];
                 }
             }
@@ -1985,6 +2078,7 @@ class TransactionController extends Controller
             'transaction_date' => 'nullable|date',
             'skip_stock_deduction' => 'nullable|boolean',
             'items' => 'required|array|min:1',
+            'items.*.product_id' => 'nullable|integer',
             'items.*.name' => 'required|string',
             'items.*.qty' => 'required|numeric|min:0',
             'items.*.price_unit' => 'required|string',
@@ -2048,15 +2142,17 @@ class TransactionController extends Controller
 
                 // 2. VALIDASI STOK ITEM BARU (SETELAH STOK LAMA DIKEMBALIKAN)
                 $aggregatedItems = [];
-                foreach ($request->items as $item) {
-                    $product = \App\Models\Product::where('name', $item['name'])->lockForUpdate()->first();
+                $resolvedProductsByIdx = [];
+                foreach ($request->items as $idx => $item) {
+                    $product = $this->resolveWholesaleProduct($item, true);
                     if (!$product && !$newSkipStock) {
                         throw new \RuntimeException('Produk "' . $item['name'] . '" tidak ditemukan di database.');
                     }
+                    $resolvedProductsByIdx[$idx] = $product;
                     if ($product) {
-                        $pName = $product->name;
-                        if (!isset($aggregatedItems[$pName])) {
-                            $aggregatedItems[$pName] = [
+                        $pKey = (string) $product->id;
+                        if (!isset($aggregatedItems[$pKey])) {
+                            $aggregatedItems[$pKey] = [
                                 'product' => $product,
                                 'qty' => 0.0,
                             ];
@@ -2072,7 +2168,7 @@ class TransactionController extends Controller
                             $convertedQty /= 1000;
                         }
 
-                        $aggregatedItems[$pName]['qty'] += $convertedQty;
+                        $aggregatedItems[$pKey]['qty'] += $convertedQty;
                     }
                 }
 
@@ -2118,13 +2214,12 @@ class TransactionController extends Controller
                 $shippingCost = intval($request->input('shipping_cost', 0));
                 $grandTotal = max(0, $totalPrice - $discount + $shippingCost);
 
-                // 4. POTONG STOK SESUAI ITEM BARU
-                if (!$newSkipStock && $wholesaleLocation) {
-                    $itemNames = collect($request->items)->pluck('name')->values()->toArray();
-                    $productsByName = \App\Models\Product::whereIn('name', $itemNames)->get()->keyBy('name');
+                // 4. SIMPAN SNAPSHOT ITEM HISTORIS & POTONG STOK SESUAI ITEM BARU
+                $this->syncWholesaleTransactionItems($transaction, $request->items, $resolvedProductsByIdx);
 
-                    foreach ($request->items as $item) {
-                        $product = $productsByName->get($item['name']);
+                if (!$newSkipStock && $wholesaleLocation) {
+                    foreach ($request->items as $idx => $item) {
+                        $product = $resolvedProductsByIdx[$idx] ?? null;
                         if ($product) {
                             $itemUnit = strtolower(trim($item['price_unit'] ?? ''));
                             $productUnit = strtolower(trim($product->price_unit ?? ''));
@@ -2256,6 +2351,132 @@ class TransactionController extends Controller
             'message' => 'Nota partai #' . $updatedTransaction->transaction_code . ' berhasil diperbarui!',
             'transaction' => $updatedTransaction
         ]);
+    }
+
+    /**
+     * Resolve product record by immutable ID first, falling back to exact name.
+     */
+    private function resolveWholesaleProduct(array $item, bool $lock = false): ?\App\Models\Product
+    {
+        if (!empty($item['product_id'])) {
+            $query = \App\Models\Product::where('id', (int) $item['product_id']);
+            if ($lock) {
+                $query->lockForUpdate();
+            }
+            $byId = $query->first();
+            if ($byId) {
+                return $byId;
+            }
+        }
+
+        $query = \App\Models\Product::where('name', trim((string) ($item['name'] ?? '')));
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+        return $query->first();
+    }
+
+    /**
+     * Persist per-item wholesale snapshot (product_id + historical cost_price) in transaction_items.
+     */
+    private function syncWholesaleTransactionItems(Transaction $trx, array $requestItems, array $resolvedProductsByIdx): void
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('transaction_items')) {
+            return;
+        }
+
+        \App\Models\TransactionItem::where('transaction_id', $trx->id)->delete();
+
+        foreach ($requestItems as $idx => $item) {
+            $product = $resolvedProductsByIdx[$idx] ?? null;
+            $qty = floatval($item['qty'] ?? 0);
+            $unit = trim((string) ($item['price_unit'] ?? ($product?->price_unit ?? 'pcs')));
+            $unitPrice = intval($item['selling_price'] ?? 0);
+            $costPrice = isset($item['cost_price']) && $item['cost_price'] !== '' ? intval($item['cost_price']) : 0;
+
+            \App\Models\TransactionItem::create([
+                'transaction_id' => $trx->id,
+                'product_id' => $product?->id,
+                'product_name' => trim((string) ($item['name'] ?? ($product?->name ?? 'Item'))),
+                'qty' => $qty,
+                'unit' => $unit,
+                'unit_price' => $unitPrice,
+                'cost_price' => $costPrice,
+                'pricing_mode' => 'wholesale',
+                'is_point_eligible' => false,
+                'line_subtotal' => (int) round($unitPrice * $qty),
+            ]);
+        }
+    }
+
+    /**
+     * Resolve historical cost price of a product on or before a specific transaction date.
+     *
+     * @return array{cost:int, source:string}
+     */
+    private function resolveHistoricalProductCost(\App\Models\Product $product, Carbon $txDate, string $displayUnit): array
+    {
+        $prodUnit = strtolower(trim((string) $product->price_unit));
+        $dispUnitLower = strtolower(trim($displayUnit));
+
+        $scaleToDisplay = function (float $costPerMasterUnit) use ($prodUnit, $dispUnitLower): int {
+            if ($prodUnit === 'gram' && in_array($dispUnitLower, ['kg', 'kilogram'], true)) {
+                return (int) round($costPerMasterUnit * 1000);
+            }
+            if (in_array($prodUnit, ['kg', 'kilogram'], true) && in_array($dispUnitLower, ['gram', 'g', 'gr'], true)) {
+                return (int) round($costPerMasterUnit / 1000);
+            }
+            return (int) round($costPerMasterUnit);
+        };
+
+        $latestPurchase = \App\Models\PurchaseItem::query()
+            ->join('purchases', 'purchases.id', '=', 'purchase_items.purchase_id')
+            ->where('purchase_items.product_id', $product->id)
+            ->where('purchase_items.update_product_cost', true)
+            ->where('purchases.created_at', '<=', $txDate)
+            ->orderByDesc('purchases.created_at')
+            ->orderByDesc('purchase_items.id')
+            ->select('purchase_items.unit_cost', 'purchase_items.unit', 'purchases.created_at as recorded_at')
+            ->first();
+
+        $latestRepack = \App\Models\RepackLogItem::query()
+            ->join('repack_logs', 'repack_logs.id', '=', 'repack_log_items.repack_log_id')
+            ->where('repack_log_items.target_product_id', $product->id)
+            ->where('repack_logs.created_at', '<=', $txDate)
+            ->orderByDesc('repack_logs.created_at')
+            ->orderByDesc('repack_log_items.id')
+            ->select('repack_log_items.calculated_cost_price', 'repack_logs.created_at as recorded_at')
+            ->first();
+
+        $purchaseTime = $latestPurchase?->recorded_at ? Carbon::parse($latestPurchase->recorded_at) : null;
+        $repackTime = $latestRepack?->recorded_at ? Carbon::parse($latestRepack->recorded_at) : null;
+
+        if ($purchaseTime && (!$repackTime || $purchaseTime->gte($repackTime))) {
+            $pUnit = strtolower(trim((string) ($latestPurchase->unit ?? $prodUnit)));
+            $rawCost = (float) $latestPurchase->unit_cost;
+            $masterCost = $rawCost;
+            if ($prodUnit === 'gram' && in_array($pUnit, ['kg', 'kilogram'], true)) {
+                $masterCost = $rawCost / 1000;
+            } elseif (in_array($prodUnit, ['kg', 'kilogram'], true) && in_array($pUnit, ['gram', 'g', 'gr'], true)) {
+                $masterCost = $rawCost * 1000;
+            }
+            return [
+                'cost' => $scaleToDisplay($masterCost),
+                'source' => 'historical_purchase',
+            ];
+        }
+
+        if ($repackTime && $latestRepack) {
+            return [
+                'cost' => $scaleToDisplay((float) $latestRepack->calculated_cost_price),
+                'source' => 'historical_repack',
+            ];
+        }
+
+        return [
+            'cost' => $scaleToDisplay((float) $product->cost_price),
+            'source' => 'master_fallback',
+        ];
     }
 
     /**
