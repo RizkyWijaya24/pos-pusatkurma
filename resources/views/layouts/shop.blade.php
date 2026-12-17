@@ -56,10 +56,22 @@
         /* ─── Reset & Base ─── */
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         html { font-family: var(--font-body); background: var(--clr-bg); color: var(--clr-text); }
-        body { min-height: 100vh; display: flex; flex-direction: column; }
+        body { min-height: 100vh; display: flex; flex-direction: column; overflow-x: clip; }
         a { text-decoration: none; color: inherit; }
         img { max-width: 100%; height: auto; display: block; }
         button { cursor: pointer; font-family: inherit; }
+        :focus-visible {
+            outline: 2px solid var(--clr-gold);
+            outline-offset: 2px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+                scroll-behavior: auto !important;
+            }
+        }
 
         /* ─── Scrollbar ─── */
         ::-webkit-scrollbar { width: 6px; }
@@ -132,10 +144,13 @@
         }
 
         .nav-search {
-            flex: 1;
-            max-width: 380px;
+            flex: 1 1 220px;
+            max-width: 320px;
             margin-left: auto;
             min-width: 0;
+        }
+        .nav-inner.nav-inner--no-search .nav-actions {
+            margin-left: auto;
         }
         .search-form {
             display: flex;
@@ -351,7 +366,12 @@
         .alert-error   { background: rgba(239,68,68,.1);  border: 1px solid rgba(239,68,68,.3);  color: #991b1b; }
 
         /* ─── Responsive ─── */
-        @media (max-width: 900px) {
+        @media (max-width: 1120px) {
+            .nav-search { display: none; }
+            .nav-inner .nav-actions { margin-left: auto; }
+            .nav-mobile-search { display: block; }
+        }
+        @media (max-width: 960px) {
             .footer-inner { grid-template-columns: 1fr 1fr; }
             .nav-links { display: none; }
         }
@@ -361,24 +381,38 @@
                 top: 0;
             }
             .nav-inner {
-                height: 56px;
+                height: 58px;
                 padding: 0 12px;
                 gap: 8px;
+            }
+            .nav-logo {
+                min-width: 0;
+                flex: 1 1 auto;
             }
             .nav-logo-icon {
                 width: 36px;
                 height: 36px;
                 font-size: 15px;
+                flex-shrink: 0;
             }
-            .nav-logo-text .brand { font-size: 13px; }
+            .nav-logo-text {
+                min-width: 0;
+            }
+            .nav-logo-text .brand {
+                font-size: 13.5px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
             .nav-logo-text .tagline { display: none; }
             /* Hide main search in nav on mobile, show below */
             .nav-search { display: none; }
             .nav-mobile-search { display: block; }
             .nav-mobile-toggle { display: block; }
+            .nav-actions { gap: 6px; }
             /* WA button: icon only */
             .nav-wa-btn span { display: none; }
-            .nav-wa-btn { padding: 8px 10px; border-radius: 12px; }
+            .nav-wa-btn { padding: 9px 11px; border-radius: 12px; }
             /* Footer */
             .footer-inner { grid-template-columns: 1fr; gap: 28px; }
             .shop-footer { padding: 40px 16px 0; margin-top: 48px; }
@@ -992,7 +1026,7 @@
 
     <!-- ═══════════════ NAVIGATION ═══════════════ -->
     <nav class="shop-nav" id="shop-navbar">
-        <div class="nav-inner">
+        <div class="nav-inner {{ request()->routeIs('shop.index') ? 'nav-inner--no-search' : '' }}">
             <a href="{{ route('shop.index') }}" class="nav-logo" title="{{ $shop_settings['shop_name'] ?? 'Pusat Kurma' }}">
                 <div class="nav-logo-icon"><i class="fa-solid fa-seedling"></i></div>
                 <div class="nav-logo-text">
@@ -1019,7 +1053,8 @@
                 </a>
             </div>
 
-            <!-- Search bar -->
+            @if(!request()->routeIs('shop.index'))
+            <!-- Search bar (non-index pages; index page integrates search inside Hero) -->
             <div class="nav-search">
                 <form action="{{ route('shop.index') }}" method="GET" class="search-form" id="nav-search-form">
                     @if(request('category'))
@@ -1034,11 +1069,12 @@
                         value="{{ request('search', '') }}"
                         autocomplete="off"
                     >
-                    <button type="submit" class="search-btn" title="Cari">
+                    <button type="submit" class="search-btn" title="Cari" aria-label="Cari produk">
                         <i class="fa-solid fa-magnifying-glass"></i>
                     </button>
                 </form>
             </div>
+            @endif
 
             <div class="nav-actions">
                 <!-- Cart Button -->
@@ -1046,12 +1082,13 @@
                         class="nav-cart-btn"
                         id="nav-cart-toggle-btn"
                         title="Keranjang Belanja"
-                        style="position: relative; background: none; border: none; font-size: 20px; color: var(--clr-primary); padding: 8px 12px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: var(--transition); outline: none;">
+                        aria-label="Buka keranjang belanja"
+                        style="position: relative; background: var(--clr-surface-2); border: 1px solid rgba(6,95,70,.12); border-radius: 12px; min-width: 40px; min-height: 40px; font-size: 18px; color: var(--clr-primary); padding: 8px 11px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: var(--transition); flex-shrink: 0;">
                     <i class="fa-solid fa-basket-shopping"></i>
                     <span class="cart-badge"
                           x-show="totalItems > 0"
                           x-text="totalItems"
-                          style="position: absolute; top: -1px; right: -1px; background: var(--clr-gold); color: #fff; font-size: 9px; font-weight: 800; min-width: 17px; height: 17px; border-radius: 50%; display: flex; align-items: center; justify-content: center; padding: 2px; box-shadow: 0 2px 6px rgba(217,119,6,.3);">
+                          style="position: absolute; top: -4px; right: -4px; background: var(--clr-gold); color: #fff; font-size: 10px; font-weight: 800; min-width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; padding: 2px; box-shadow: 0 2px 6px rgba(217,119,6,.3);">
                     </span>
                 </button>
 
@@ -1059,7 +1096,8 @@
                    target="_blank" rel="noopener"
                    class="nav-wa-btn"
                    id="nav-whatsapp-btn"
-                   title="Chat via WhatsApp">
+                   title="Chat via WhatsApp"
+                   aria-label="Chat admin via WhatsApp">
                     <i class="fa-brands fa-whatsapp"></i>
                     <span>WhatsApp</span>
                 </a>
@@ -1067,7 +1105,8 @@
         </div>
     </nav>
 
-    <!-- Mobile Search Bar (visible on small screens only) -->
+    @if(!request()->routeIs('shop.index'))
+    <!-- Mobile Search Bar (visible on small screens on non-index pages) -->
     <div class="nav-mobile-search" id="mobile-search-bar">
         <form action="{{ route('shop.index') }}" method="GET" class="search-form" id="mobile-search-form">
             @if(request('category'))
@@ -1082,11 +1121,12 @@
                 value="{{ request('search', '') }}"
                 autocomplete="off"
             >
-            <button type="submit" class="search-btn" title="Cari">
+            <button type="submit" class="search-btn" title="Cari" aria-label="Cari produk">
                 <i class="fa-solid fa-magnifying-glass"></i>
             </button>
         </form>
     </div>
+    @endif
 
     <!-- ═══════════════ FLASH MESSAGES ═══════════════ -->
     @if(session('success'))
@@ -1247,12 +1287,8 @@
             </div>
             <a href="{{ route('shop.checkout') }}" class="cart-checkout-btn" style="text-align: center; text-decoration: none; background: linear-gradient(135deg, var(--clr-primary), var(--clr-primary-light)); box-shadow: 0 4px 14px rgba(6,95,70,.25);">
                 <i class="fa-solid fa-credit-card"></i>
-                Lanjut ke Pembayaran
+                Lanjut ke Form Pengiriman
             </a>
-            <button class="cart-checkout-btn" @click="checkoutWhatsApp()" style="background: #25d366; box-shadow: 0 4px 14px rgba(37,211,102,.2); margin-top: -6px; font-size: 13px; padding: 10px 14px;">
-                <i class="fa-brands fa-whatsapp" style="font-size:16px;"></i>
-                Alternatif: Pesan via WhatsApp
-            </button>
         </div>
     </div>
 

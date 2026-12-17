@@ -6,9 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Banner;
 use App\Models\Product;
 use App\Models\ProductReview;
+use App\Models\ProductStock;
+use App\Models\Setting;
 use App\Models\StockLocation;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 
 
 class CatalogController extends Controller
@@ -33,199 +34,281 @@ class CatalogController extends Controller
     }
 
     /**
+     * Resolve 2 cabang publik utama untuk switcher katalog (/shop).
+     */
+    private function resolvePublicBranches(): array
+    {
+        $locations = StockLocation::where('is_active', true)->get();
+
+        $cianjurLoc = $locations->first(function ($loc) {
+            $name = strtolower($loc->name);
+            return str_contains($name, 'cianjur') || str_contains($name, 'muka');
+        });
+
+        $ciranjangLoc = $locations->first(function ($loc) {
+            return str_contains(strtolower($loc->name), 'ciranjang');
+        });
+
+        return [
+            'cianjur' => [
+                'key' => 'cianjur',
+                'label' => 'Cianjur Kota Muka',
+                'subtitle' => 'Cabang Kota Muka, Cianjur',
+                'location_id' => $cianjurLoc?->id,
+            ],
+            'ciranjang' => [
+                'key' => 'ciranjang',
+                'label' => 'Ciranjang',
+                'subtitle' => 'Cabang Ciranjang, Cianjur',
+                'location_id' => $ciranjangLoc?->id,
+            ],
+        ];
+    }
+
+    /**
+     * Konversi kuantitas stok menjadi status publik yang aman tanpa membocorkan angka stok pasti.
+     */
+    private function computeStockStatus(float $qty, string $priceUnit): string
+    {
+        if ($qty <= 0) {
+            return 'empty';
+        }
+
+        if ($priceUnit === 'gram') {
+            return $qty <= 1000 ? 'low' : 'available';
+        }
+
+        return $qty <= 10 ? 'low' : 'available';
+    }
+
+    /**
+     * Normalisasi nomor WhatsApp admin toko ke format internasional 628...
+     */
+    private function normalizeWhatsappNumber(?string $raw): string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $raw);
+        if ($digits === '') {
+            return '6281234567890';
+        }
+        if (str_starts_with($digits, '0')) {
+            return '62' . substr($digits, 1);
+        }
+        return $digits;
+    }
+
+    /**
+     * Hitung breakdown porsi untuk produk berbasis gram dengan mempertimbangkan price_tiers.
+     */
+    private function buildGramBreakdowns(int $basePrice, array $tiers): array
+    {
+        $portions = [
+            ['qty' => 250,  'label' => '250g', 'abbr' => '1/4 kg'],
+            ['qty' => 500,  'label' => '500g', 'abbr' => '1/2 kg'],
+            ['qty' => 1000, 'label' => '1 kg', 'abbr' => ''],
+        ];
+
+        foreach ($portions as $i => $portion) {
+            $qty = $portion['qty'];
+            $unitPrice = $basePrice;
+            foreach ($tiers as $tier) {
+                $min = $tier['min_qty'] !== null ? (float) $tier['min_qty'] : 0.0;
+                $max = $tier['max_qty'] !== null ? (float) $tier['max_qty'] : INF;
+                if ($qty >= $min && $qty <= $max) {
+                    $unitPrice = (int) $tier['price'];
+                    break;
+                }
+            }
+            $totalPrice = $unitPrice * $qty;
+            $normalTotal = $basePrice * $qty;
+            $portions[$i]['price'] = $totalPrice;
+            $portions[$i]['per_gram_price'] = $unitPrice;
+            $portions[$i]['save_pct'] = ($normalTotal > 0 && $totalPrice < $normalTotal)
+                ? (int) round((($normalTotal - $totalPrice) / $normalTotal) * 100)
+                : 0;
+        }
+
+        return $portions;
+    }
+
+    /**
      * GET /shop — Halaman katalog produk publik
      */
     public function index(Request $request)
     {
         $onlineLocation = $this->getOnlineLocation();
+        $branches = $this->resolvePublicBranches();
 
-        // Sanitize inputs — cap search to 80 chars to prevent CPU abuse via huge Levenshtein inputs
-        $search    = mb_substr(trim($request->get('search', '')), 0, 80);
-        $category  = trim($request->get('category', ''));
-        $sort      = $request->get('sort', 'name_asc');
+        $search = mb_substr(trim((string) $request->get('search', $request->get('q', ''))), 0, 80);
+        $category = trim((string) $request->get('category', ''));
+        $sort = (string) $request->get('sort', 'name_asc');
 
-        // Whitelist sort values to prevent query injection
         $allowedSorts = ['name_asc', 'name_desc', 'price_asc', 'price_desc'];
         if (!in_array($sort, $allowedSorts, true)) {
             $sort = 'name_asc';
         }
 
-        // Ambil semua kategori unik untuk filter
-        $categories = Product::select('category')
+        $branchParam = (string) $request->get('branch', '');
+        $modeParam = (string) $request->get('mode', '');
+
+        $allProducts = Product::where('is_active', true)
             ->where('is_active_in_shop', true)
-            ->whereNotNull('category')
-            ->where('category', '!=', '')
-            ->distinct()
+            ->orderBy('name', 'asc')
+            ->get();
+
+        // Eager load bundle components only if needed
+        $bundleProducts = $allProducts->where('is_bundle', true);
+        if ($bundleProducts->isNotEmpty()) {
+            $bundleProducts->load('bundleItems');
+        }
+
+        // Batch query stok semua cabang publik dalam 1 query (bebas N+1)
+        $locationIds = collect($branches)->pluck('location_id')->filter()->values()->all();
+        $stockProductIds = $allProducts->pluck('id')->all();
+        if ($bundleProducts->isNotEmpty()) {
+            $componentIds = $bundleProducts->flatMap(fn ($b) => $b->bundleItems->pluck('product_id'))->all();
+            $stockProductIds = array_values(array_unique(array_merge($stockProductIds, $componentIds)));
+        }
+
+        $stockMap = [];
+        if (!empty($locationIds) && !empty($stockProductIds)) {
+            $stocks = ProductStock::whereIn('location_id', $locationIds)
+                ->whereIn('product_id', $stockProductIds)
+                ->get(['product_id', 'location_id', 'stock']);
+
+            foreach ($stocks as $row) {
+                $stockMap["{$row->product_id}_{$row->location_id}"] = (float) $row->stock;
+            }
+        }
+
+        $featuredIds = array_map('intval', json_decode(Setting::get('featured_product_ids', '[]'), true) ?: []);
+        $freeShippingIds = array_map('intval', json_decode(Setting::get('free_shipping_product_ids', '[]'), true) ?: []);
+
+        $categories = $allProducts
             ->pluck('category')
-            ->filter()
+            ->filter(fn ($c) => is_string($c) && trim($c) !== '')
+            ->unique()
             ->sort()
             ->values();
 
-        // Query produk
-        $query = Product::where('is_active', true)->where('is_active_in_shop', true);
+        $branchStatusByProduct = [];
+        $catalogProducts = [];
 
-        if ($category) {
-            $query->where('category', $category);
-        }
-
-        if ($search) {
-            // Fetch only the columns needed for fuzzy matching — avoids loading price_tiers JSON blob etc.
-            $allProducts = $query->select(['id', 'name', 'sku', 'category', 'selling_price', 'price_unit', 'image_path', 'weight_grams', 'price_tiers'])->get();
-
-            $filteredProducts = [];
-            $searchQueryNormalized = strtolower(trim($search));
-            $searchWords = array_filter(explode(' ', $searchQueryNormalized));
-
-            foreach ($allProducts as $product) {
-                $productName = strtolower($product->name);
-                $productSku = strtolower($product->sku ?? '');
-                $productCategory = strtolower($product->category ?? '');
-
-                // Check exact substring match on name, sku or category (relevance score 0)
-                if (str_contains($productName, $searchQueryNormalized) || 
-                    str_contains($productSku, $searchQueryNormalized) || 
-                    str_contains($productCategory, $searchQueryNormalized)) {
-                    $product->search_score = 0;
-                    $filteredProducts[] = $product;
+        foreach ($allProducts as $product) {
+            $branchStatus = [];
+            $totalQty = 0.0;
+            foreach ($branches as $branchKey => $branchInfo) {
+                $locId = $branchInfo['location_id'];
+                if (!$locId) {
+                    $branchStatus[$branchKey] = 'empty';
                     continue;
                 }
 
-                // If not exact substring, check fuzzy matches word-by-word
-                $productWords = array_filter(explode(' ', "{$productName} {$productSku} {$productCategory}"));
-                $totalDistance = 0;
-                $allMatched = true;
-
-                foreach ($searchWords as $sWord) {
-                    // Skip single-character noise words (prepositions like 'di', 'ke' handled by longer matches)
-                    if (strlen($sWord) < 2) continue;
-                    $bestWordDist = null;
-
-                    // Substring match on word level
-                    foreach ($productWords as $pWord) {
-                        if (str_contains($pWord, $sWord)) {
-                            $bestWordDist = 0;
-                            break;
-                        }
+                if ($product->is_bundle) {
+                    if ($product->bundleItems->isEmpty()) {
+                        $qty = 0.0;
+                    } else {
+                        $virtualStocks = $product->bundleItems->map(function ($item) use ($stockMap, $locId) {
+                            $componentQty = (float) ($stockMap["{$item->product_id}_{$locId}"] ?? 0.0);
+                            return $item->quantity > 0 ? floor($componentQty / $item->quantity) : 0.0;
+                        });
+                        $qty = (float) $virtualStocks->min();
                     }
-
-                    // Levenshtein match on word level
-                    if ($bestWordDist === null) {
-                        foreach ($productWords as $pWord) {
-                            $dist = levenshtein($sWord, $pWord);
-                            $len = strlen($sWord);
-                            $threshold = ($len <= 2) ? 0 : (($len <= 5) ? 1 : 2);
-
-                            if ($dist <= $threshold) {
-                                if ($bestWordDist === null || $dist < $bestWordDist) {
-                                    $bestWordDist = $dist;
-                                }
-                            }
-                        }
-                    }
-
-                    // If a search word didn't match any word in the product, reject this product
-                    if ($bestWordDist === null) {
-                        $allMatched = false;
-                        break;
-                    }
-
-                    $totalDistance += $bestWordDist;
+                } else {
+                    $qty = (float) ($stockMap["{$product->id}_{$locId}"] ?? 0.0);
                 }
 
-                if ($allMatched) {
-                    $product->search_score = $totalDistance;
-                    $filteredProducts[] = $product;
-                }
+                $totalQty += $qty;
+                $branchStatus[$branchKey] = $this->computeStockStatus($qty, (string) $product->price_unit);
             }
 
-            // Perform sorting
-            usort($filteredProducts, function ($a, $b) use ($sort) {
-                if ($sort === 'price_asc') {
-                    return $a->selling_price <=> $b->selling_price;
-                } elseif ($sort === 'price_desc') {
-                    return $b->selling_price <=> $a->selling_price;
-                } elseif ($sort === 'name_desc') {
-                    // Sort by search relevance score first, then name desc
-                    if ($a->search_score !== $b->search_score) {
-                        return $a->search_score <=> $b->search_score;
+            // Stok gabungan semua cabang (untuk katalog & mode pengiriman ekspedisi)
+            $branchStatus['all'] = $this->computeStockStatus($totalQty, (string) $product->price_unit);
+
+            $branchStatusByProduct[$product->id] = $branchStatus;
+
+            // Sanitize price_tiers strictly (only min_qty, max_qty, price)
+            $cleanTiers = [];
+            if (!empty($product->price_tiers) && is_array($product->price_tiers)) {
+                foreach ($product->price_tiers as $tier) {
+                    if (!isset($tier['price']) || $tier['price'] === '') {
+                        continue;
                     }
-                    return strcasecmp($b->name, $a->name);
-                } else {
-                    // Default or name_asc: Sort by search relevance score first, then name asc
-                    if ($a->search_score !== $b->search_score) {
-                        return $a->search_score <=> $b->search_score;
-                    }
-                    return strcasecmp($a->name, $b->name);
+                    $cleanTiers[] = [
+                        'min_qty' => isset($tier['min_qty']) && $tier['min_qty'] !== '' ? (float) $tier['min_qty'] : null,
+                        'max_qty' => isset($tier['max_qty']) && $tier['max_qty'] !== '' ? (float) $tier['max_qty'] : null,
+                        'price' => (int) $tier['price'],
+                    ];
                 }
-            });
+                usort($cleanTiers, fn ($a, $b) => ($a['min_qty'] ?? 0) <=> ($b['min_qty'] ?? 0));
+            }
 
-            // Handle Manual Pagination
-            $currentPage = LengthAwarePaginator::resolveCurrentPage();
-            $perPage = 12;
-            $currentPageItems = array_slice($filteredProducts, ($currentPage - 1) * $perPage, $perPage);
+            $isFeatured = in_array((int) $product->id, $featuredIds, true);
+            $isFreeShipping = in_array((int) $product->id, $freeShippingIds, true);
+            $basePrice = (int) $product->selling_price;
+            $priceUnit = (string) $product->price_unit;
 
-            $products = new LengthAwarePaginator(
-                $currentPageItems,
-                count($filteredProducts),
-                $perPage,
-                $currentPage,
-                [
-                    'path' => LengthAwarePaginator::resolveCurrentPath(),
-                    'query' => $request->query(),
-                ]
-            );
-        } else {
-            // Default query sorting and database pagination when there is no search query
-            match ($sort) {
-                'price_asc'  => $query->orderBy('selling_price', 'asc'),
-                'price_desc' => $query->orderBy('selling_price', 'desc'),
-                'name_desc'  => $query->orderBy('name', 'desc'),
-                default      => $query->orderBy('name', 'asc'),
-            };
-
-            $products = $query->paginate(12)->withQueryString();
+            $catalogProducts[] = [
+                'id' => (int) $product->id,
+                'sku' => (string) $product->sku,
+                'name' => (string) $product->name,
+                'category' => (string) ($product->category ?? ''),
+                'selling_price' => $basePrice,
+                'price_unit' => $priceUnit,
+                'image_path' => (string) ($product->image_path ?? ''),
+                'image_url' => $product->image_path ? asset('storage/' . $product->image_path) : null,
+                'weight_grams' => (int) ($product->weight_grams ?? 500),
+                'price_tiers' => $cleanTiers,
+                'gram_breakdowns' => $priceUnit === 'gram' ? $this->buildGramBreakdowns($basePrice, $cleanTiers) : [],
+                'is_featured' => $isFeatured,
+                'is_free_shipping' => $isFreeShipping,
+                'has_wholesale' => count($cleanTiers) > 0,
+                'detail_url' => route('shop.product.show', $product),
+                'branch_status' => $branchStatus,
+            ];
         }
 
-        // Load featured products
-        $featuredIdsJson = \App\Models\Setting::get('featured_product_ids', '[]');
-        $featuredIds = json_decode($featuredIdsJson, true) ?: [];
-
+        // Featured products (tanpa membocorkan display_stock numerik)
         $featuredProducts = collect();
         if (!empty($featuredIds)) {
-            $featuredProducts = Product::whereIn('id', $featuredIds)->where('is_active_in_shop', true)->get();
-            // Attach display stock
-            $featuredProducts->transform(function ($product) use ($onlineLocation) {
-                if ($onlineLocation) {
-                    $product->display_stock = $product->getStockAtLocation($onlineLocation->id);
-                } else {
-                    $product->display_stock = $product->getTotalStock();
-                }
-                return $product;
-            });
+            $featuredProducts = $allProducts
+                ->whereIn('id', $featuredIds)
+                ->take(8)
+                ->values()
+                ->map(function ($product) use ($branchStatusByProduct) {
+                    $product->branch_status = $branchStatusByProduct[$product->id] ?? [
+                        'cianjur' => 'empty',
+                        'ciranjang' => 'empty',
+                        'all' => 'empty',
+                    ];
+                    return $product;
+                });
         }
 
-        // Lampirkan info stok ke setiap produk
-        $products->getCollection()->transform(function ($product) use ($onlineLocation) {
-            if ($onlineLocation) {
-                $product->display_stock = $product->getStockAtLocation($onlineLocation->id);
-            } else {
-                $product->display_stock = $product->getTotalStock();
-            }
-            return $product;
-        });
-
-        // Load active banners for the promo slider
         $banners = Banner::active()->get();
+        $whatsappNumber = $this->normalizeWhatsappNumber(Setting::get('shop_whatsapp', '6281234567890'));
+        $totalCatalogCount = count($catalogProducts);
+
+        $initialState = [
+            'q' => $search,
+            'category' => $category,
+            'sort' => $sort,
+            'branch' => in_array($branchParam, ['cianjur', 'ciranjang'], true) ? $branchParam : '',
+            'mode' => in_array($modeParam, ['takeaway', 'delivery'], true) ? $modeParam : '',
+        ];
 
         return view('shop.index', compact(
-            'products',
             'categories',
             'search',
             'category',
             'sort',
             'onlineLocation',
             'featuredProducts',
-            'banners'
+            'banners',
+            'catalogProducts',
+            'branches',
+            'whatsappNumber',
+            'totalCatalogCount',
+            'initialState'
         ));
     }
 
@@ -292,7 +375,10 @@ class CatalogController extends Controller
      */
     public function checkout()
     {
-        return view('shop.checkout');
+        $branches = $this->resolvePublicBranches();
+        $whatsappNumber = $this->normalizeWhatsappNumber(Setting::get('shop_whatsapp', '6281234567890'));
+
+        return view('shop.checkout', compact('branches', 'whatsappNumber'));
     }
 
     /**

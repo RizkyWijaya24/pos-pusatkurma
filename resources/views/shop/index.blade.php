@@ -1,1102 +1,1429 @@
 @extends('layouts.shop')
 
-@section('title', 'Katalog Produk Kurma Premium')
-@section('meta_description', 'Temukan koleksi kurma premium pilihan terbaik dari Pusat Kurma Cianjur. Berbagai jenis kurma berkualitas dengan harga grosir dan eceran.')
+@section('title', 'Katalog Digital Pusat Kurma Cianjur')
+@section('meta_description', 'Katalog digital Pusat Kurma Premium Cianjur. Cek ketersediaan stok cabang Cianjur Kota Muka dan Ciranjang, pilih Takeaway atau Delivery, dan pesan langsung via WhatsApp.')
 
 @push('styles')
 <style>
-    /* ═══ Hero Banner ═══ */
-    .hero {
-        background: linear-gradient(135deg, var(--clr-primary-dark) 0%, var(--clr-primary) 50%, #047857 100%);
-        padding: 48px 20px 64px;
+    /* ═══════════════════════════════════════════════════════════
+       KATALOG DIGITAL PUBLIK — EMERALD GOLD MOBILE-FIRST
+    ═══════════════════════════════════════════════════════════ */
+    .catalog-shell {
+        --cat-emerald-950: #022c22;
+        --cat-emerald-900: #064e3b;
+        --cat-emerald-800: #065f46;
+        --cat-emerald-600: #059669;
+        --cat-emerald-50:  #ecfdf5;
+        --cat-gold-700:    #b45309;
+        --cat-gold-600:    #d97706;
+        --cat-gold-400:    #fbbf24;
+        --cat-gold-50:     #fffbeb;
+        --cat-ink:         #14231d;
+        --cat-muted:       #52645c;
+        --cat-border:      #dde5e0;
+        --cat-card:        #ffffff;
+    }
+
+    /* ─── 1. Hero Banner Proporsional ─── */
+    .catalog-hero {
         position: relative;
+        background: linear-gradient(140deg, var(--cat-emerald-950) 0%, var(--cat-emerald-900) 58%, var(--cat-emerald-800) 100%);
+        color: #fff;
+        padding: 36px 16px 40px;
+        border-bottom: 3px solid rgba(217, 119, 6, 0.55);
         overflow: hidden;
     }
-    .hero::before {
+    .catalog-hero::before {
         content: '';
         position: absolute;
         inset: 0;
         background:
-            radial-gradient(ellipse 600px 400px at 80% 50%, rgba(217,119,6,.18) 0%, transparent 70%),
-            radial-gradient(ellipse 400px 300px at 10% 80%, rgba(5,150,105,.3) 0%, transparent 60%);
+            radial-gradient(ellipse 520px 320px at 90% 15%, rgba(217, 119, 6, 0.16) 0%, transparent 70%),
+            radial-gradient(ellipse 420px 260px at 8% 95%, rgba(5, 150, 105, 0.24) 0%, transparent 65%);
         pointer-events: none;
     }
-    .hero-grid {
+    .catalog-hero-inner {
+        position: relative;
+        z-index: 1;
         max-width: 1280px;
         margin: 0 auto;
         display: grid;
-        grid-template-columns: 1fr auto;
+        grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr);
+        gap: 28px;
         align-items: center;
-        gap: 40px;
-        position: relative;
-        z-index: 1;
     }
-    .hero-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        background: rgba(251,191,36,.15);
-        border: 1px solid rgba(251,191,36,.35);
-        color: var(--clr-gold-light);
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: .8px;
-        text-transform: uppercase;
-        padding: 6px 14px;
-        border-radius: 99px;
+    .catalog-hero-title {
+        font-family: var(--font-heading);
+        font-size: clamp(26px, 3.6vw, 42px);
+        font-weight: 700;
+        line-height: 1.16;
+        color: #fff;
+        margin-bottom: 10px;
+        letter-spacing: -0.01em;
+    }
+    .catalog-hero-subtitle {
+        font-size: clamp(14px, 1.5vw, 16px);
+        line-height: 1.6;
+        color: rgba(255, 255, 255, 0.84);
+        max-width: 560px;
         margin-bottom: 20px;
     }
-    .hero h1 {
-        font-family: var(--font-heading);
-        font-size: clamp(28px, 4vw, 52px);
-        color: #fff;
-        line-height: 1.15;
-        margin-bottom: 16px;
+
+    /* Integrated Search inside Hero */
+    .hero-search-wrap {
+        max-width: 560px;
     }
-    .hero h1 .highlight {
-        background: linear-gradient(90deg, var(--clr-gold-light), #fde68a);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-    }
-    .hero p {
-        font-size: 16px;
-        color: rgba(255,255,255,.75);
-        max-width: 480px;
-        line-height: 1.7;
-        margin-bottom: 32px;
-    }
-    .hero-cta-group {
+    .hero-search-box {
         display: flex;
         align-items: center;
+        gap: 10px;
+        background: #ffffff;
+        border: 2px solid rgba(251, 191, 36, 0.45);
+        border-radius: 14px;
+        padding: 6px 8px 6px 14px;
+        box-shadow: 0 12px 28px rgba(2, 44, 34, 0.28);
+        transition: var(--transition);
+    }
+    .hero-search-box:focus-within {
+        border-color: var(--cat-gold-400);
+        box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.2), 0 14px 32px rgba(2, 44, 34, 0.34);
+    }
+    .hero-search-icon {
+        color: var(--cat-emerald-800);
+        font-size: 15px;
+        flex-shrink: 0;
+    }
+    .hero-search-input {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        background: transparent;
+        font-family: inherit;
+        font-size: 15px;
+        font-weight: 500;
+        color: var(--cat-ink);
+        outline: none;
+        padding: 8px 0;
+    }
+    .hero-search-input::placeholder {
+        color: #7c8b84;
+    }
+    .hero-search-clear {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        border: none;
+        background: #f1f5f2;
+        color: #4b5e55;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        flex-shrink: 0;
+        transition: var(--transition);
+    }
+    .hero-search-clear:hover {
+        background: #e2ebe6;
+        color: var(--cat-emerald-950);
+    }
+    .hero-search-meta {
+        margin-top: 8px;
+        font-size: 12.5px;
+        color: rgba(255, 255, 255, 0.78);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    /* Compact Hero Stats Card */
+    .hero-stats-panel {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(251, 191, 36, 0.28);
+        border-radius: 18px;
+        padding: 18px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        backdrop-filter: blur(8px);
+    }
+    .hero-stat-item {
+        padding: 6px 8px;
+        border-right: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .hero-stat-item:last-child {
+        border-right: none;
+    }
+    .hero-stat-val {
+        font-size: clamp(20px, 2.2vw, 28px);
+        font-weight: 800;
+        color: var(--cat-gold-400);
+        line-height: 1.15;
+        font-variant-numeric: tabular-nums;
+    }
+    .hero-stat-lbl {
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.8);
+        margin-top: 4px;
+        line-height: 1.3;
+    }
+
+    /* ─── 2. Control Bar (Branch Switcher + Mode Toggle + Filters) ─── */
+    .catalog-controls-bar {
+        position: sticky;
+        top: 60px;
+        z-index: 500;
+        background: rgba(255, 255, 255, 0.96);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border-bottom: 1px solid var(--cat-border);
+        box-shadow: 0 4px 18px rgba(2, 44, 34, 0.06);
+    }
+    .catalog-controls-inner {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 12px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .controls-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
         gap: 12px;
         flex-wrap: wrap;
     }
-    .btn-hero-primary {
-        padding: 13px 28px;
-        border-radius: 99px;
-        background: linear-gradient(135deg, var(--clr-gold) 0%, var(--clr-gold-light) 100%);
-        color: #fff;
-        font-size: 15px;
-        font-weight: 700;
-        border: none;
-        transition: var(--transition);
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        box-shadow: 0 8px 24px rgba(217,119,6,.4);
-    }
-    .btn-hero-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 32px rgba(217,119,6,.5); }
-    .btn-hero-secondary {
-        padding: 13px 28px;
-        border-radius: 99px;
-        background: rgba(255,255,255,.1);
-        border: 1.5px solid rgba(255,255,255,.3);
-        color: #fff;
-        font-size: 15px;
-        font-weight: 600;
-        transition: var(--transition);
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-    }
-    .btn-hero-secondary:hover { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.5); }
-
-    /* Stats row in hero */
-    .hero-stats {
+    .control-group {
         display: flex;
-        gap: 32px;
-        margin-top: 40px;
-        padding-top: 32px;
-        border-top: 1px solid rgba(255,255,255,.15);
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
     }
-    .hero-stat .num {
-        font-size: 28px;
-        font-weight: 800;
-        color: #fff;
+    .control-group-label {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--cat-muted);
+        white-space: nowrap;
     }
-    .hero-stat .lbl {
+
+    /* Segmented Pill Bar (No native select / checkbox) */
+    .segmented-pill-bar {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px;
+        background: #eef3ef;
+        border: 1px solid #d5e1da;
+        border-radius: 99px;
+    }
+    .segmented-pill-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 14px;
+        min-height: 38px;
+        border-radius: 99px;
+        border: none;
+        background: transparent;
+        color: var(--cat-muted);
         font-size: 13px;
-        color: rgba(255,255,255,.6);
-        margin-top: 2px;
+        font-weight: 600;
+        white-space: nowrap;
+        transition: var(--transition);
+        -webkit-tap-highlight-color: transparent;
+    }
+    .segmented-pill-btn:hover {
+        color: var(--cat-emerald-950);
+    }
+    .segmented-pill-btn.is-active {
+        background: var(--cat-emerald-800);
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(6, 95, 70, 0.25);
+    }
+    .segmented-pill-btn.is-active-gold {
+        background: linear-gradient(135deg, var(--cat-gold-600), var(--cat-gold-700));
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(180, 83, 9, 0.26);
     }
 
-    /* Decorative emoji on the right */
-    .hero-deco {
-        font-size: clamp(80px, 10vw, 160px);
-        line-height: 1;
-        filter: drop-shadow(0 20px 40px rgba(0,0,0,.3));
-        animation: floatDeco 4s ease-in-out infinite;
-        user-select: none;
+    .controls-context-note {
+        font-size: 12.5px;
+        color: var(--cat-muted);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding-top: 2px;
     }
-    @keyframes floatDeco {
-        0%, 100% { transform: translateY(0px) rotate(-3deg); }
-        50% { transform: translateY(-14px) rotate(3deg); }
+    .controls-context-note strong {
+        color: var(--cat-emerald-900);
+        font-weight: 700;
     }
 
-    /* ═══ Filter Bar ═══ */
-    .filter-section {
-        background: var(--clr-surface);
-        border-bottom: 1px solid var(--clr-border);
-        position: sticky;
-        top: 60px; /* matches nav height */
-        z-index: 500;
-        box-shadow: 0 2px 12px rgba(0,0,0,.05);
+    /* Category & Sort Scroll Row */
+    .controls-filter-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        border-top: 1px solid #edf2ee;
+        padding-top: 10px;
     }
-    .filter-inner {
-        max-width: 1280px;
-        margin: 0 auto;
-        padding: 10px 16px;
+    .filter-scroll-track {
         display: flex;
         align-items: center;
         gap: 8px;
         overflow-x: auto;
-        scrollbar-width: none;
+        scroll-snap-type: x proximity;
         -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding: 2px 16px 2px 0;
+        flex: 1 1 auto;
+        min-width: 0;
     }
-    .filter-inner::-webkit-scrollbar { display: none; }
-
-    .filter-label {
+    .filter-scroll-track::-webkit-scrollbar {
+        display: none;
+    }
+    .cat-chip-btn {
+        scroll-snap-align: start;
+        display: inline-flex;
+        align-items: center;
+        padding: 7px 14px;
+        min-height: 36px;
+        border-radius: 99px;
+        border: 1px solid var(--cat-border);
+        background: #ffffff;
+        color: var(--cat-muted);
         font-size: 13px;
         font-weight: 600;
-        color: var(--clr-text-muted);
         white-space: nowrap;
         flex-shrink: 0;
-    }
-    .filter-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        padding: 7px 16px;
-        border-radius: 99px;
-        font-size: 13px;
-        font-weight: 500;
-        border: 1.5px solid var(--clr-border);
-        background: var(--clr-surface);
-        color: var(--clr-text-muted);
-        white-space: nowrap;
         transition: var(--transition);
-        text-decoration: none;
-        flex-shrink: 0;
         -webkit-tap-highlight-color: transparent;
     }
-    .filter-chip:hover { border-color: var(--clr-primary-light); color: var(--clr-primary); }
-    .filter-chip.active {
-        background: var(--clr-primary);
-        border-color: var(--clr-primary);
-        color: #fff;
-        box-shadow: 0 4px 12px rgba(6,95,70,.25);
+    .cat-chip-btn:hover {
+        border-color: var(--cat-emerald-600);
+        color: var(--cat-emerald-800);
     }
-    .filter-divider {
-        width: 1px;
-        height: 24px;
-        background: var(--clr-border);
-        flex-shrink: 0;
+    .cat-chip-btn.is-active {
+        background: var(--cat-emerald-800);
+        border-color: var(--cat-emerald-800);
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(6, 95, 70, 0.2);
     }
-    .sort-select {
-        padding: 6px 14px;
-        border-radius: 8px;
-        font-family: inherit;
-        font-size: 13px;
-        font-weight: 500;
-        border: 1.5px solid var(--clr-border);
-        background: var(--clr-surface);
-        color: var(--clr-text);
-        cursor: pointer;
-        outline: none;
-        transition: var(--transition);
-        margin-left: auto;
-        flex-shrink: 0;
-    }
-    .sort-select:focus { border-color: var(--clr-primary-light); }
 
-    /* ═══ Featured Products ═══ */
-    .featured-section {
-        max-width: 1280px;
-        margin: 0 auto;
-        padding: 48px 16px 20px;
-    }
-    .featured-header {
+    .sort-pill-wrap {
         display: flex;
         align-items: center;
-        gap: 12px;
-        margin-bottom: 24px;
-        border-bottom: 1px solid var(--clr-border);
-        padding-bottom: 14px;
-    }
-    .featured-title-wrap {
-        display: flex;
-        flex-direction: column;
-    }
-    .featured-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        background: rgba(217,119,6,.08);
-        border: 1px solid rgba(217,119,6,.2);
-        color: var(--clr-gold-dark);
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        padding: 4px 10px;
+        gap: 4px;
+        flex-shrink: 0;
+        padding: 3px;
+        background: #f5f7f5;
+        border: 1px solid var(--cat-border);
         border-radius: 99px;
-        width: fit-content;
-        margin-bottom: 6px;
     }
-    .featured-title {
-        font-family: var(--font-heading);
-        font-size: 24px;
-        font-weight: 800;
-        color: var(--clr-primary-dark);
+    .sort-pill-btn {
+        padding: 6px 11px;
+        min-height: 32px;
+        border-radius: 99px;
+        border: none;
+        background: transparent;
+        color: var(--cat-muted);
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        transition: var(--transition);
     }
-    .featured-card {
-        border: 2px solid var(--clr-gold-light) !important;
-        box-shadow: 0 10px 30px rgba(217,119,6,.08);
+    .sort-pill-btn:hover {
+        color: var(--cat-emerald-950);
+    }
+    .sort-pill-btn.is-active {
+        background: #ffffff;
+        color: var(--cat-emerald-800);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
     }
 
-    /* ═══ Products Grid ═══ */
-    .products-section { padding: 36px 16px 56px; }
-    .products-inner { max-width: 1280px; margin: 0 auto; }
-
-    .products-header {
+    /* ─── 3. Promo Slider (Preserved) ─── */
+    .promo-slider-section {
+        max-width: 1280px;
+        margin: 24px auto 0;
+        padding: 0 16px;
+    }
+    .promo-slider-inner {
+        position: relative;
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        box-shadow: var(--shadow-md);
+        border: 1px solid rgba(6, 95, 70, 0.1);
+        background: #fff;
+    }
+    .promo-slider-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 28px;
-        flex-wrap: wrap;
+        padding: 12px 18px;
+        background: var(--cat-emerald-50);
+        border-bottom: 1px solid rgba(6, 95, 70, 0.1);
+    }
+    .promo-slider-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--cat-emerald-800);
+    }
+    .promo-slider-dots { display: flex; gap: 6px; align-items: center; }
+    .promo-dot {
+        width: 8px; height: 8px; border-radius: 50%;
+        background: rgba(6, 95, 70, .2); cursor: pointer; transition: var(--transition); border: none; padding: 0;
+    }
+    .promo-dot.active { width: 20px; border-radius: 4px; background: var(--cat-emerald-800); }
+    .promo-track-wrap { overflow: hidden; }
+    .promo-track { display: flex; transition: transform .5s cubic-bezier(.4,0,.2,1); }
+    .promo-slide {
+        min-width: 100%; position: relative; aspect-ratio: 16/5;
+        display: flex; align-items: center; overflow: hidden;
+    }
+    .promo-slide-bg { position: absolute; inset: 0; }
+    .promo-slide-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .35; }
+    .promo-slide-content { position: relative; z-index: 2; padding: 28px 44px; color: #fff; }
+    .promo-slide-badge {
+        display: inline-flex; align-items: center; gap: 5px;
+        background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.3);
+        border-radius: 99px; padding: 4px 12px; font-size: 11px; font-weight: 700; margin-bottom: 10px;
+    }
+    .promo-slide-title {
+        font-family: var(--font-heading); font-size: clamp(20px, 2.8vw, 34px);
+        font-weight: 700; line-height: 1.2; margin-bottom: 8px;
+    }
+    .promo-slide-subtitle { font-size: clamp(13px, 1.4vw, 15px); opacity: .9; margin-bottom: 16px; max-width: 480px; }
+    .promo-slide-btn {
+        display: inline-flex; align-items: center; gap: 7px; padding: 9px 20px;
+        border-radius: 99px; background: #fff; font-size: 13px; font-weight: 700; text-decoration: none;
+    }
+    .promo-nav-btn {
+        position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px;
+        border-radius: 50%; background: rgba(255,255,255,.25); border: 1px solid rgba(255,255,255,.35);
+        color: #fff; display: flex; align-items: center; justify-content: center; z-index: 10;
+    }
+    .promo-nav-prev { left: 12px; }
+    .promo-nav-next { right: 12px; }
+
+    /* ─── 4. Catalog & Featured Sections ─── */
+    .catalog-section {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 28px 16px 12px;
+    }
+    .catalog-section--main {
+        padding-bottom: 56px;
+    }
+    .catalog-section-header {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
         gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--cat-border);
     }
-    .products-count { font-size: 15px; color: var(--clr-text-muted); }
-    .products-count strong { color: var(--clr-primary); }
-
-    .products-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-        gap: 20px;
+    .catalog-section-title {
+        font-family: var(--font-heading);
+        font-size: clamp(21px, 2.5vw, 28px);
+        font-weight: 700;
+        color: var(--cat-emerald-950);
+        line-height: 1.2;
     }
-
-    /* Product Card */
-    .product-card {
-        background: var(--clr-surface);
-        border-radius: var(--radius-lg);
-        overflow: hidden;
-        border: 1px solid var(--clr-border);
+    .catalog-section-meta {
+        font-size: 13.5px;
+        color: var(--cat-muted);
+        margin-top: 4px;
+    }
+    .catalog-section-meta strong {
+        color: var(--cat-emerald-800);
+        font-variant-numeric: tabular-nums;
+    }
+    .reset-filter-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px;
+        border-radius: 99px;
+        border: 1px solid var(--cat-border);
+        background: #fff;
+        color: var(--cat-ink);
+        font-size: 13px;
+        font-weight: 600;
         transition: var(--transition);
+    }
+    .reset-filter-btn:hover {
+        border-color: var(--cat-emerald-800);
+        color: var(--cat-emerald-800);
+    }
+
+    /* Responsive Catalog Grid */
+    .catalog-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 18px;
+    }
+
+    /* ─── 5. Product Card Design ─── */
+    .catalog-card {
+        background: var(--cat-card);
+        border: 1px solid var(--cat-border);
+        border-radius: 16px;
+        overflow: hidden;
         display: flex;
         flex-direction: column;
-        position: relative;
+        transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+        min-width: 0;
     }
-    .product-card:hover {
-        transform: translateY(-5px);
-        box-shadow: var(--shadow-lg);
-        border-color: rgba(6,95,70,.2);
+    .catalog-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 12px 28px rgba(2, 44, 34, 0.1);
+        border-color: rgba(6, 95, 70, 0.35);
+    }
+    .catalog-card--featured {
+        border: 1.5px solid rgba(217, 119, 6, 0.6);
+        box-shadow: 0 8px 22px rgba(217, 119, 6, 0.08);
+    }
+    .catalog-card--empty .catalog-card-img {
+        opacity: 0.72;
+        filter: grayscale(20%);
     }
 
-    .card-img-wrap {
+    .catalog-card-media {
         position: relative;
-        aspect-ratio: 1/1;
+        aspect-ratio: 4 / 3;
+        background: #f2f6f3;
         overflow: hidden;
-        background: var(--clr-surface-2);
     }
-    .card-img {
+    .catalog-card-img-link {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
+    .catalog-card-img {
         width: 100%;
         height: 100%;
         object-fit: cover;
-        transition: transform .5s ease;
+        transition: transform 0.35s ease;
     }
-    .product-card:hover .card-img { transform: scale(1.06); }
-    .card-img-placeholder {
+    .catalog-card:hover .catalog-card-img {
+        transform: scale(1.03);
+    }
+    .catalog-card-placeholder {
         width: 100%;
         height: 100%;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        background: linear-gradient(135deg, #d1fae5, #a7f3d0);
-        color: var(--clr-primary);
-        gap: 8px;
+        gap: 6px;
+        color: #7ea191;
+        background: linear-gradient(145deg, #ecf4ef, #e1ede6);
+        font-size: 12px;
+        font-weight: 600;
     }
-    .card-img-placeholder i { font-size: 40px; opacity: .7; }
-    .card-img-placeholder span { font-size: 12px; font-weight: 600; opacity: .6; }
+    .catalog-card-placeholder i {
+        font-size: 28px;
+        color: var(--cat-emerald-800);
+        opacity: 0.5;
+    }
 
-    /* Badges */
-    .card-badges {
+    .catalog-card-top-badges {
         position: absolute;
         top: 10px;
         left: 10px;
         display: flex;
         flex-direction: column;
         gap: 5px;
+        z-index: 2;
+        pointer-events: none;
     }
-    .badge {
+    .catalog-pill-badge {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        padding: 4px 10px;
+        padding: 3px 9px;
         border-radius: 99px;
         font-size: 11px;
         font-weight: 700;
-        letter-spacing: .4px;
+        line-height: 1.3;
+        width: fit-content;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
     }
-    .badge-wholesale { background: var(--clr-gold); color: #fff; }
-    .badge-low-stock { background: #ef4444; color: #fff; }
-    .badge-category {
+    .catalog-pill-badge--featured {
+        background: linear-gradient(135deg, var(--cat-gold-600), var(--cat-gold-700));
+        color: #fff;
+    }
+    .catalog-pill-badge--shipping {
+        background: var(--cat-emerald-800);
+        color: #fff;
+    }
+
+    .catalog-card-quick-actions {
         position: absolute;
         top: 10px;
         right: 10px;
-        background: rgba(0,0,0,.5);
-        backdrop-filter: blur(8px);
-        color: #fff;
-        font-size: 10px;
-        font-weight: 600;
-        padding: 3px 9px;
-        border-radius: 99px;
-    }
-
-    /* Card Body */
-    .card-body { padding: 18px; flex: 1; display: flex; flex-direction: column; gap: 8px; }
-    .card-name {
-        font-size: 16px;
-        font-weight: 700;
-        color: var(--clr-text);
-        line-height: 1.35;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-    }
-    .card-unit { font-size: 12px; color: var(--clr-text-muted); margin-top: 1px; }
-
-    .card-price-row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-    .card-price {
-        font-size: 20px;
-        font-weight: 800;
-        color: var(--clr-primary);
-        font-feature-settings: "tnum";
-    }
-    .card-price-unit { font-size: 12px; color: var(--clr-text-muted); font-weight: 400; }
-    .card-wholesale-note {
-        font-size: 11px;
-        color: var(--clr-gold-dark);
-        background: rgba(217,119,6,.08);
-        border-radius: 6px;
-        padding: 4px 8px;
         display: flex;
-        align-items: center;
-        gap: 4px;
-        width: fit-content;
+        gap: 6px;
+        z-index: 2;
     }
-
-    /* ═══ Price Breakdown Pills ═══ */
-    .price-breakdown {
-        background: var(--clr-surface-2);
+    .catalog-icon-btn {
+        width: 34px;
+        height: 34px;
         border-radius: 10px;
-        padding: 10px 12px;
-        margin-top: 4px;
-        border: 1px solid var(--clr-border);
-    }
-    .price-breakdown-label {
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: .7px;
-        text-transform: uppercase;
-        color: var(--clr-text-muted);
-        margin-bottom: 7px;
-    }
-    .price-pills {
-        display: flex;
-        gap: 5px;
-        flex-wrap: wrap;
-    }
-    .price-pill {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding: 6px 8px;
-        border-radius: 8px;
-        background: var(--clr-surface);
-        border: 1.5px solid var(--clr-border);
-        cursor: pointer;
-        transition: var(--transition);
-        flex: 1;
-        min-width: 60px;
-        text-align: center;
-    }
-    .price-pill:hover,
-    .price-pill.active {
-        border-color: var(--clr-primary);
-        background: rgba(6,95,70,.06);
-    }
-    .price-pill .pill-qty {
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--clr-text);
-        line-height: 1.2;
-    }
-    .price-pill .pill-price {
-        font-size: 12px;
-        font-weight: 800;
-        color: var(--clr-primary);
-        font-feature-settings: "tnum";
-        margin-top: 2px;
-    }
-    .price-pill .pill-save {
-        font-size: 9px;
-        color: var(--clr-success);
-        font-weight: 700;
-        margin-top: 1px;
-    }
-    /* Chip info untuk pack/pcs */
-    .unit-info-chip {
+        border: 1px solid rgba(2, 44, 34, 0.12);
+        background: rgba(255, 255, 255, 0.92);
+        color: var(--cat-muted);
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        padding: 4px 9px;
-        border-radius: 99px;
-        font-size: 11px;
-        font-weight: 600;
-        background: rgba(6,95,70,.07);
-        color: var(--clr-primary-dark);
-        border: 1px solid rgba(6,95,70,.15);
+        justify-content: center;
+        font-size: 13px;
+        backdrop-filter: blur(6px);
+        transition: var(--transition);
+    }
+    .catalog-icon-btn:hover {
+        background: #fff;
+        color: var(--cat-emerald-800);
+        transform: scale(1.06);
     }
 
-    .card-stock {
-        display: flex;
+    /* Real-time Stock Badge (Safe Status Only) */
+    .catalog-stock-badge {
+        position: absolute;
+        bottom: 10px;
+        left: 10px;
+        z-index: 2;
+        display: inline-flex;
         align-items: center;
-        gap: 5px;
-        font-size: 12px;
-        font-weight: 500;
-        margin-top: auto;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 99px;
+        font-size: 11.5px;
+        font-weight: 700;
+        backdrop-filter: blur(8px);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
     }
-    .stock-dot {
+    .catalog-stock-dot {
         width: 7px;
         height: 7px;
         border-radius: 50%;
         flex-shrink: 0;
     }
-    .stock-dot.available { background: var(--clr-success); }
-    .stock-dot.low       { background: var(--clr-gold); }
-    .stock-dot.empty     { background: var(--clr-danger); }
-    .stock-text.available { color: var(--clr-success); }
-    .stock-text.low       { color: var(--clr-gold-dark); }
-    .stock-text.empty     { color: var(--clr-danger); }
+    .catalog-stock-badge--available {
+        background: rgba(236, 253, 245, 0.95);
+        color: #065f46;
+        border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .catalog-stock-badge--available .catalog-stock-dot { background: #10b981; }
+    .catalog-stock-badge--low {
+        background: rgba(255, 251, 235, 0.95);
+        color: #92400e;
+        border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+    .catalog-stock-badge--low .catalog-stock-dot { background: #f59e0b; }
+    .catalog-stock-badge--empty {
+        background: rgba(254, 242, 242, 0.95);
+        color: #991b1b;
+        border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+    .catalog-stock-badge--empty .catalog-stock-dot { background: #ef4444; }
 
-    /* Card Footer */
-    .card-footer { padding: 0 18px 18px; display: flex; gap: 8px; }
-    .btn-detail {
+    /* Card Body */
+    .catalog-card-body {
+        padding: 14px 14px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
         flex: 1;
-        padding: 10px;
-        border-radius: var(--radius-sm);
-        background: var(--clr-primary);
-        color: #fff;
-        font-size: 13px;
+    }
+    .catalog-card-category {
+        font-size: 11.5px;
         font-weight: 600;
-        border: none;
-        text-align: center;
-        transition: var(--transition);
-        text-decoration: none;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
+        color: var(--cat-emerald-600);
     }
-    .btn-detail:hover { background: var(--clr-primary-light); box-shadow: 0 4px 14px rgba(6,95,70,.35); }
-    .btn-wa {
-        width: 40px;
-        height: 40px;
-        border-radius: var(--radius-sm);
-        background: #25d366;
-        color: #fff;
-        font-size: 18px;
-        border: none;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        transition: var(--transition);
-        text-decoration: none;
-        flex-shrink: 0;
+    .catalog-card-title {
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 1.35;
+        color: var(--cat-ink);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        min-height: 2.7em;
     }
-    .btn-wa:hover { background: #128c7e; transform: scale(1.08); }
+    .catalog-card-title a:hover {
+        color: var(--cat-emerald-800);
+    }
 
-    /* ═══ Empty State ═══ */
-    .empty-state {
-        text-align: center;
-        padding: 80px 24px;
-        color: var(--clr-text-muted);
+    .catalog-price-section {
+        margin-top: 2px;
     }
-    .empty-state i { font-size: 64px; margin-bottom: 20px; color: var(--clr-border); }
-    .empty-state h3 { font-size: 22px; font-weight: 700; color: var(--clr-text); margin-bottom: 8px; }
-    .empty-state p { font-size: 15px; max-width: 360px; margin: 0 auto 24px; }
-
-    /* ═══ Pagination ═══ */
-    .pagination-wrap {
+    .catalog-price-main-row {
         display: flex;
-        justify-content: center;
-        margin-top: 48px;
-        gap: 6px;
+        align-items: baseline;
+        gap: 4px;
         flex-wrap: wrap;
     }
-    .pagination-wrap .page-link,
-    .pagination-wrap .page-item.disabled .page-link {
+    .catalog-price-main {
+        font-size: 18px;
+        font-weight: 800;
+        color: var(--cat-emerald-800);
+        font-variant-numeric: tabular-nums;
+    }
+    .catalog-price-unit {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--cat-muted);
+    }
+    .catalog-price-sub {
+        font-size: 11.5px;
+        color: var(--cat-muted);
+        margin-top: 2px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* Gram Portion Selector */
+    .catalog-portion-group {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        margin-top: 8px;
+    }
+    .catalog-portion-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
+        padding: 6px 4px;
+        border-radius: 10px;
+        border: 1px solid var(--cat-border);
+        background: #f9fbfa;
+        color: var(--cat-ink);
+        transition: var(--transition);
+        text-align: center;
+    }
+    .catalog-portion-btn:hover {
+        border-color: var(--cat-emerald-600);
+    }
+    .catalog-portion-btn.is-active {
+        border-color: var(--cat-emerald-800);
+        background: var(--cat-emerald-50);
+        box-shadow: inset 0 0 0 1px var(--cat-emerald-800);
+    }
+    .catalog-portion-weight {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--cat-emerald-950);
+    }
+    .catalog-portion-price {
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--cat-emerald-800);
+        font-variant-numeric: tabular-nums;
+    }
+    .catalog-portion-save {
+        font-size: 9.5px;
+        font-weight: 700;
+        color: var(--cat-gold-700);
+    }
+
+    /* Wholesale Tier Info */
+    .catalog-wholesale-box {
+        margin-top: 6px;
+        padding: 7px 10px;
+        border-radius: 10px;
+        background: var(--cat-gold-50);
+        border: 1px solid rgba(217, 119, 6, 0.25);
+    }
+    .catalog-wholesale-title {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--cat-gold-700);
+        margin-bottom: 2px;
+    }
+    .catalog-wholesale-list {
+        font-size: 11px;
+        line-height: 1.4;
+        color: #78350f;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* Card Footer */
+    .catalog-card-footer {
+        padding: 10px 14px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-top: 1px solid #f0f4f1;
+    }
+    .catalog-footer-pair {
+        display: grid;
+        grid-template-columns: 0.72fr 1.28fr;
+        gap: 8px;
+    }
+    .catalog-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        min-width: 38px;
-        height: 38px;
-        padding: 0 12px;
-        border-radius: 8px;
-        font-size: 14px;
-        font-weight: 500;
-        border: 1.5px solid var(--clr-border);
-        color: var(--clr-text);
-        background: var(--clr-surface);
-        transition: var(--transition);
-        text-decoration: none;
-    }
-    .pagination-wrap .page-link:hover { border-color: var(--clr-primary); color: var(--clr-primary); }
-    .pagination-wrap .page-item.active .page-link {
-        background: var(--clr-primary);
-        border-color: var(--clr-primary);
-        color: #fff;
-    }
-    .pagination-wrap .page-item.disabled .page-link { opacity: .4; pointer-events: none; }
-
-    /* ─── Responsive (Mobile / Android) ─── */
-    @media (max-width: 640px) {
-        /* Hero */
-        .hero { padding: 36px 16px 48px; }
-        .hero-grid { grid-template-columns: 1fr; gap: 0; }
-        .hero-deco { display: none; }
-        .hero h1 { font-size: clamp(22px, 6vw, 32px); margin-bottom: 10px; }
-        .hero p { font-size: 14px; margin-bottom: 20px; }
-        .hero-badge { font-size: 11px; padding: 5px 12px; margin-bottom: 14px; }
-        .hero-cta-group { gap: 8px; }
-        .btn-hero-primary, .btn-hero-secondary { padding: 11px 18px; font-size: 14px; }
-        .hero-stats { gap: 16px; margin-top: 24px; padding-top: 20px; flex-wrap: wrap; }
-        .hero-stat .num { font-size: 22px; }
-        .hero-stat .lbl { font-size: 12px; }
-
-        /* Filter bar */
-        .filter-section { top: 92px; } /* nav (56px) + mobile search (36px) */
-        .filter-inner { padding: 8px 12px; gap: 6px; }
-        .filter-label { font-size: 12px; }
-        .filter-chip { padding: 6px 12px; font-size: 12px; }
-        .sort-select { font-size: 12px; padding: 6px 10px; }
-
-        /* Products */
-        .products-section { padding: 20px 12px 48px; }
-        .products-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
-        .card-body { padding: 10px; gap: 6px; }
-        .card-footer { padding: 0 10px 10px; gap: 6px; }
-        .card-name { font-size: 13px; }
-        .card-price { font-size: 15px; }
-        .card-unit { font-size: 11px; }
-        .price-breakdown { padding: 8px 9px; }
-        .price-pill { padding: 5px 5px; min-width: 48px; }
-        .price-pill .pill-qty { font-size: 10px; }
-        .price-pill .pill-price { font-size: 11px; }
-        .btn-detail { font-size: 12px; padding: 8px 6px; }
-        .btn-wa { width: 36px; height: 36px; font-size: 15px; }
-        .badge { font-size: 9px; padding: 3px 7px; }
-
-        /* Pagination */
-        .pagination-wrap { gap: 4px; }
-        .pagination-wrap .page-link,
-        .pagination-wrap .page-item.disabled .page-link {
-            min-width: 34px;
-            height: 34px;
-            font-size: 13px;
-        }
-
-        /* Featured section */
-        .featured-section { padding: 32px 12px 12px; }
-        .featured-title { font-size: 20px; }
-    }
-    @media (max-width: 400px) {
-        .products-grid { gap: 8px; }
-        .card-body { padding: 8px; }
-        .card-name { font-size: 12px; }
-        .card-price { font-size: 14px; }
-        .btn-detail { font-size: 11px; padding: 7px 4px; }
-    }
-
-    /* ═══ Banner Promo Slider ═══ */
-    .promo-slider-section {
-        background: var(--clr-surface-2);
-        padding: 28px 0 0;
-        overflow: hidden;
-    }
-    .promo-slider-inner {
-        max-width: 1280px;
-        margin: 0 auto;
-        padding: 0 16px;
-    }
-    .promo-slider-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 14px;
-    }
-    .promo-slider-title {
-        font-size: 13px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: .8px;
-        color: var(--clr-text-muted);
-        display: flex;
-        align-items: center;
         gap: 6px;
-    }
-    .promo-slider-dots {
-        display: flex;
-        gap: 5px;
-        align-items: center;
-    }
-    .promo-dot {
-        width: 7px; height: 7px;
-        border-radius: 50%;
-        background: var(--clr-border);
-        transition: all .3s;
-        cursor: pointer;
-        border: none;
-        padding: 0;
-    }
-    .promo-dot.active {
-        width: 20px;
-        border-radius: 4px;
-        background: var(--clr-primary);
-    }
-    .promo-track-wrap {
-        overflow: hidden;
-        border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    }
-    .promo-track {
-        display: flex;
-        transition: transform .5s cubic-bezier(.4,0,.2,1);
-    }
-    .promo-slide {
-        min-width: 100%;
-        position: relative;
-        aspect-ratio: 16/5;
-        border-radius: var(--radius-lg);
-        overflow: hidden;
-        display: flex;
-        align-items: center;
-    }
-    @media (max-width: 640px) {
-        .promo-slide { aspect-ratio: 16/7; }
-    }
-    .promo-slide-bg {
-        position: absolute;
-        inset: 0;
-    }
-    .promo-slide-img {
-        position: absolute;
-        inset: 0;
-        width: 100%; height: 100%;
-        object-fit: cover;
-        opacity: .35;
-    }
-    .promo-slide-content {
-        position: relative;
-        z-index: 2;
-        padding: 32px 48px;
-        color: #fff;
-    }
-    @media (max-width: 640px) {
-        .promo-slide-content { padding: 20px 20px; }
-    }
-    .promo-slide-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        background: rgba(255,255,255,.18);
-        border: 1px solid rgba(255,255,255,.3);
-        border-radius: 99px;
-        padding: 4px 12px;
-        font-size: 11px;
+        min-height: 38px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        font-size: 12.5px;
         font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: .5px;
-        margin-bottom: 10px;
-    }
-    .promo-slide-title {
-        font-family: var(--font-heading);
-        font-size: clamp(22px, 3vw, 38px);
-        font-weight: 800;
-        line-height: 1.2;
-        margin-bottom: 8px;
-        text-shadow: 0 2px 10px rgba(0,0,0,.2);
-    }
-    .promo-slide-subtitle {
-        font-size: clamp(13px, 1.5vw, 16px);
-        opacity: .85;
-        margin-bottom: 18px;
-        line-height: 1.5;
-        max-width: 480px;
-    }
-    .promo-slide-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 10px 22px;
-        border-radius: 99px;
-        background: #fff;
-        font-size: 13px;
-        font-weight: 700;
-        border: none;
-        transition: var(--transition);
+        border: 1px solid transparent;
         text-decoration: none;
-    }
-    .promo-slide-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,0,0,.2); }
-    .promo-nav-btn {
-        position: absolute;
-        top: 50%;
-        transform: translateY(-50%);
-        width: 36px; height: 36px;
-        border-radius: 50%;
-        background: rgba(255,255,255,.25);
-        backdrop-filter: blur(8px);
-        border: 1px solid rgba(255,255,255,.3);
-        color: #fff;
-        font-size: 14px;
-        cursor: pointer;
-        z-index: 10;
-        display: flex; align-items: center; justify-content: center;
         transition: var(--transition);
+        white-space: nowrap;
     }
-    .promo-nav-btn:hover { background: rgba(255,255,255,.45); }
-    .promo-nav-prev { left: 12px; }
-    .promo-nav-next { right: 12px; }
+    .catalog-btn--primary-wa {
+        background: linear-gradient(135deg, #16a34a, #15803d);
+        color: #fff;
+        box-shadow: 0 4px 12px rgba(21, 128, 61, 0.22);
+    }
+    .catalog-btn--primary-wa:hover {
+        filter: brightness(1.06);
+        transform: translateY(-1px);
+    }
+    .catalog-btn--secondary-wa {
+        background: #ecfdf5;
+        color: #15803d;
+        border-color: rgba(22, 163, 74, 0.35);
+    }
+    .catalog-btn--secondary-wa:hover {
+        background: #dcfce7;
+    }
+    .catalog-btn--detail {
+        background: #f5f7f6;
+        color: var(--cat-ink);
+        border-color: var(--cat-border);
+    }
+    .catalog-btn--detail:hover {
+        background: #e9efec;
+    }
+    .catalog-btn--cart-primary {
+        background: var(--cat-emerald-800);
+        color: #fff;
+        box-shadow: 0 4px 12px rgba(6, 95, 70, 0.22);
+    }
+    .catalog-btn--cart-primary:hover {
+        background: var(--cat-emerald-900);
+    }
+    .catalog-btn--cart-subtle {
+        background: #ffffff;
+        color: var(--cat-emerald-800);
+        border-color: rgba(6, 95, 70, 0.35);
+    }
+    .catalog-btn--cart-subtle:hover {
+        background: var(--cat-emerald-50);
+    }
+    .catalog-btn--disabled {
+        background: #f3f4f6;
+        color: #9ca3af;
+        border-color: #e5e7eb;
+        cursor: not-allowed;
+    }
+
+    /* Empty State & Toast */
+    .catalog-empty-state {
+        background: #fff;
+        border: 1px solid var(--cat-border);
+        border-radius: 18px;
+        padding: 48px 20px;
+        text-align: center;
+    }
+    .catalog-empty-state i {
+        font-size: 42px;
+        color: var(--cat-emerald-800);
+        opacity: 0.45;
+        margin-bottom: 12px;
+    }
+    .catalog-empty-state h3 {
+        font-family: var(--font-heading);
+        font-size: 20px;
+        color: var(--cat-emerald-950);
+        margin-bottom: 6px;
+    }
+    .catalog-empty-state p {
+        font-size: 14px;
+        color: var(--cat-muted);
+        margin-bottom: 18px;
+    }
+
+    /* ─── Responsive Breakpoints ─── */
+    @media (max-width: 1120px) {
+        .catalog-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 16px;
+        }
+    }
+    @media (max-width: 900px) {
+        .catalog-hero-inner {
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+        .controls-top-row {
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .control-group {
+            justify-content: space-between;
+        }
+        .controls-filter-row {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+        }
+        .sort-pill-wrap {
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+        .sort-pill-wrap::-webkit-scrollbar { display: none; }
+    }
+    @media (max-width: 640px) {
+        .catalog-hero {
+            padding: 26px 14px 28px;
+        }
+        .hero-stats-panel {
+            padding: 12px;
+        }
+        .catalog-controls-bar {
+            top: 58px;
+        }
+        .catalog-controls-inner {
+            padding: 10px 12px;
+            gap: 8px;
+        }
+        .control-group {
+            gap: 6px;
+        }
+        .control-group-label {
+            display: none;
+        }
+        .segmented-pill-bar {
+            width: 100%;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .segmented-pill-btn {
+            justify-content: center;
+            padding: 8px 8px;
+            font-size: 12.5px;
+        }
+        .promo-slide { aspect-ratio: 16/7; }
+        .promo-slide-content { padding: 18px 20px; }
+        .catalog-section {
+            padding: 22px 12px 10px;
+        }
+        .catalog-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+        .catalog-card-body {
+            padding: 10px 10px 8px;
+            gap: 5px;
+        }
+        .catalog-card-title {
+            font-size: 13.5px;
+        }
+        .catalog-price-main {
+            font-size: 15.5px;
+        }
+        .catalog-portion-group {
+            gap: 4px;
+        }
+        .catalog-portion-btn {
+            padding: 5px 2px;
+        }
+        .catalog-portion-price {
+            font-size: 9.5px;
+        }
+        .catalog-card-footer {
+            padding: 8px 10px 10px;
+            gap: 6px;
+        }
+        .catalog-footer-pair {
+            grid-template-columns: 1fr;
+            gap: 6px;
+        }
+        .catalog-btn {
+            min-height: 36px;
+            font-size: 12px;
+            padding: 7px 10px;
+        }
+    }
+    @media (max-width: 360px) {
+        .catalog-grid {
+            grid-template-columns: 1fr;
+        }
+    }
 </style>
 @endpush
 
 @section('content')
+@php
+    $catalogPayload = [
+        'products' => $catalogProducts,
+        'branches' => $branches,
+        'whatsapp' => $whatsappNumber,
+        'initial' => $initialState,
+    ];
+@endphp
 
-{{-- ══════════════════ HERO ══════════════════ --}}
-<section class="hero" id="shop-hero">
-    <div class="hero-grid">
-        <div>
-            <div class="hero-badge">
-                <i class="fa-solid fa-star" style="font-size:10px;"></i>
-                {{ $shop_settings['shop_hero_badge'] ?? 'Kurma Premium Berkualitas Tinggi' }}
-            </div>
-            <h1>
-                {!! $shop_settings['shop_hero_title'] ?? 'Temukan <span class="highlight">Kurma Terbaik</span><br>Langsung dari Sumbernya' !!}
-            </h1>
-            <p>
-                {{ $shop_settings['shop_hero_desc'] ?? 'Pilihan kurma premium pilihan untuk keluarga Anda — dari Madinah, Irak, hingga Tunisia. Kualitas terjamin, harga transparan, pengiriman ke seluruh Indonesia.' }}
-            </p>
-            <div class="hero-cta-group">
-                <a href="#products-grid" class="btn-hero-primary" id="hero-browse-btn">
-                    <i class="fa-solid fa-basket-shopping"></i> Lihat Katalog
-                </a>
-                <a href="https://wa.me/{{ $shop_settings['shop_whatsapp'] ?? '6281234567890' }}?text=Halo%2C%20saya%20ingin%20memesan%20kurma%20dari%20{{ urlencode($shop_settings['shop_name'] ?? 'Pusat Kurma') }}"
-                   target="_blank" rel="noopener"
-                   class="btn-hero-secondary"
-                   id="hero-wa-btn">
-                    <i class="fa-brands fa-whatsapp"></i> Pesan via WhatsApp
-                </a>
-            </div>
-            <div class="hero-stats">
-                <div class="hero-stat">
-                    <div class="num">{{ $products->total() }}+</div>
-                    <div class="lbl">Produk Tersedia</div>
-                </div>
-                <div class="hero-stat">
-                    <div class="num">{{ $categories->count() }}+</div>
-                    <div class="lbl">Jenis Kurma</div>
-                </div>
-                <div class="hero-stat">
-                    <div class="num">100%</div>
-                    <div class="lbl">Kualitas Terjamin</div>
-                </div>
-            </div>
-        </div>
-        <div class="hero-deco" aria-hidden="true"></div>
-    </div>
-</section>
+<script type="application/json" id="shop-catalog-payload">{!! json_encode($catalogPayload, JSON_UNESCAPED_UNICODE) !!}</script>
 
-@if(isset($banners) && $banners->isNotEmpty() && !request('search') && !request('category'))
-{{-- ══════════════════ BANNER PROMO SLIDER ══════════════════ --}}
-<section class="promo-slider-section" id="promo-slider-section">
-    <div class="promo-slider-inner">
-        <div class="promo-slider-header">
-            <div class="promo-slider-title">
-                <i class="fa-solid fa-bullhorn"></i> Promo Spesial
-            </div>
-            @if($banners->count() > 1)
-            <div class="promo-slider-dots" id="promo-dots">
-                @foreach($banners as $i => $b)
-                    <button class="promo-dot {{ $i === 0 ? 'active' : '' }}"
-                            onclick="gotoSlide({{ $i }})" aria-label="Slide {{ $i+1 }}"></button>
-                @endforeach
-            </div>
-            @endif
-        </div>
+<div class="catalog-shell" x-data="catalogApp()">
 
-        <div class="promo-track-wrap" style="position:relative;">
-            <div class="promo-track" id="promo-track">
-                @foreach($banners as $banner)
-                <div class="promo-slide">
-                    {{-- Background Gradient --}}
-                    <div class="promo-slide-bg" style="background: linear-gradient(135deg, {{ $banner->bg_from ?? '#065f46' }} 0%, {{ $banner->bg_to ?? '#047857' }} 100%);"></div>
+    {{-- ══════════════════ HERO BANNER ══════════════════ --}}
+    <section class="catalog-hero" id="shop-hero">
+        <div class="catalog-hero-inner">
+            <div>
+                @if(!empty($shop_settings['shop_hero_badge']))
+                    <div style="display:inline-flex;align-items:center;gap:6px;background:rgba(251,191,36,.15);border:1px solid rgba(251,191,36,.35);color:var(--cat-gold-400);font-size:12px;font-weight:700;padding:5px 12px;border-radius:99px;margin-bottom:12px;">
+                        {{ $shop_settings['shop_hero_badge'] }}
+                    </div>
+                @endif
+                <h1 class="catalog-hero-title">
+                    {!! !empty($shop_settings['shop_hero_title']) ? $shop_settings['shop_hero_title'] : 'Katalog Digital Pusat Kurma Cianjur' !!}
+                </h1>
+                <p class="catalog-hero-subtitle">
+                    {{ !empty($shop_settings['shop_hero_desc']) ? $shop_settings['shop_hero_desc'] : 'Cek pilihan kurma premium, oleh-oleh haji, dan status ketersediaan dari cabang Cianjur Kota Muka dan Ciranjang.' }}
+                </p>
 
-                    {{-- Background Image (if any) --}}
-                    @if($banner->image_path)
-                        <img src="/storage/{{ $banner->image_path }}"
-                             alt="{{ $banner->title }}"
-                             class="promo-slide-img"
-                             loading="lazy">
-                    @endif
-
-                    {{-- Content --}}
-                    <div class="promo-slide-content">
-                        @if($banner->badge_text)
-                            <div class="promo-slide-badge">
-                                <i class="fa-solid fa-tag"></i>
-                                {{ $banner->badge_text }}
-                            </div>
-                        @endif
-                        <div class="promo-slide-title">{!! nl2br(e($banner->title)) !!}</div>
-                        @if($banner->subtitle)
-                            <div class="promo-slide-subtitle">{{ $banner->subtitle }}</div>
-                        @endif
-                        @if($banner->button_text && $banner->button_url)
-                            <a href="{{ $banner->button_url }}"
-                               class="promo-slide-btn"
-                               style="color:{{ $banner->bg_from ?? '#065f46' }};">
-                                {{ $banner->button_text }}
-                                <i class="fa-solid fa-arrow-right"></i>
-                            </a>
-                        @endif
+                <div class="hero-search-wrap">
+                    <div class="hero-search-box">
+                        <i class="fa-solid fa-magnifying-glass hero-search-icon" aria-hidden="true"></i>
+                        <input type="search"
+                               class="hero-search-input"
+                               id="hero-instant-search"
+                               placeholder="Cari kurma sukari, ajwa, medjool, madu, atau kategori..."
+                               x-model.debounce.120ms="searchQuery"
+                               aria-label="Cari produk di katalog">
+                        <button type="button"
+                                class="hero-search-clear"
+                                x-show="searchQuery.trim().length > 0"
+                                @click="searchQuery = ''"
+                                aria-label="Hapus pencarian"
+                                style="display: none;">
+                            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <div class="hero-search-meta">
+                        <span x-show="!isFiltering">
+                            Ketik nama produk untuk mencari instan tanpa muat ulang halaman.
+                        </span>
+                        <span x-show="isFiltering" style="display: none;">
+                            Ditemukan <strong x-text="filteredProducts.length" style="color: var(--cat-gold-400);"></strong> produk yang cocok.
+                        </span>
                     </div>
                 </div>
-                @endforeach
             </div>
 
-            @if($banners->count() > 1)
-            <button class="promo-nav-btn promo-nav-prev" onclick="prevSlide()" aria-label="Slide sebelumnya">
-                <i class="fa-solid fa-chevron-left"></i>
-            </button>
-            <button class="promo-nav-btn promo-nav-next" onclick="nextSlide()" aria-label="Slide berikutnya">
-                <i class="fa-solid fa-chevron-right"></i>
-            </button>
-            @endif
-        </div>
-    </div>
-</section>
-@endif
-
-@if(isset($featuredProducts) && $featuredProducts->isNotEmpty() && !request('search') && !request('category'))
-    {{-- ══════════════════ PRODUK UNGGULAN ══════════════════ --}}
-    <section class="featured-section">
-        <div class="featured-header">
-            <div class="featured-title-wrap">
-                <div class="featured-badge">
-                    <i class="fa-solid fa-star"></i> Rekomendasi Terbaik
+            <div class="hero-stats-panel" aria-label="Ringkasan katalog">
+                <div class="hero-stat-item">
+                    <div class="hero-stat-val">{{ $totalCatalogCount }}</div>
+                    <div class="hero-stat-lbl">Produk Aktif</div>
                 </div>
-                <h2 class="featured-title">Pilihan Kurma Unggulan</h2>
+                <div class="hero-stat-item">
+                    <div class="hero-stat-val">{{ $categories->count() }}</div>
+                    <div class="hero-stat-lbl">Kategori Pilihan</div>
+                </div>
+                <div class="hero-stat-item">
+                    <div class="hero-stat-val">2</div>
+                    <div class="hero-stat-lbl">Cabang Cianjur</div>
+                </div>
             </div>
-        </div>
-        <div class="products-grid">
-            @foreach($featuredProducts as $product)
-                @include('shop.partials.product_card', ['product' => $product, 'isFeatured' => true])
-            @endforeach
         </div>
     </section>
-@endif
 
-{{-- ══════════════════ FILTER BAR ══════════════════ --}}
-<div class="filter-section" id="shop-filter-bar">
-    <form action="{{ route('shop.index') }}" method="GET" id="filter-form">
-        @if(request('search'))
-            <input type="hidden" name="search" value="{{ request('search') }}">
-        @endif
-        <input type="hidden" name="sort" value="{{ $sort }}" id="sort-hidden">
+    {{-- ══════════════════ STICKY CONTROL BAR (CABANG + MODE + FILTER + SORT) ══════════════════ --}}
+    <section class="catalog-controls-bar" id="shop-control-bar" aria-label="Kontrol cabang, mode layanan, dan filter produk">
+        <div class="catalog-controls-inner">
 
-        <div class="filter-inner">
-            <span class="filter-label"><i class="fa-solid fa-filter" style="margin-right:4px;"></i>Filter:</span>
-
-            <a href="{{ route('shop.index', array_merge(request()->except('category', 'page'), ['sort' => $sort])) }}"
-               class="filter-chip {{ !$category ? 'active' : '' }}"
-               id="filter-all">
-                Semua
-            </a>
-
-            @foreach($categories as $cat)
-                <a href="{{ route('shop.index', array_merge(request()->except('category', 'page'), ['category' => $cat, 'sort' => $sort])) }}"
-                   class="filter-chip {{ $category === $cat ? 'active' : '' }}"
-                   id="filter-cat-{{ Str::slug($cat) }}">
-                    {{ $cat }}
-                </a>
-            @endforeach
-
-            <div class="filter-divider"></div>
-
-            <select class="sort-select" id="sort-select" onchange="applySort(this.value)" title="Urutkan">
-                <option value="name_asc"   {{ $sort === 'name_asc'   ? 'selected' : '' }}>Nama A–Z</option>
-                <option value="name_desc"  {{ $sort === 'name_desc'  ? 'selected' : '' }}>Nama Z–A</option>
-                <option value="price_asc"  {{ $sort === 'price_asc'  ? 'selected' : '' }}>Harga Terendah</option>
-                <option value="price_desc" {{ $sort === 'price_desc' ? 'selected' : '' }}>Harga Tertinggi</option>
-            </select>
-        </div>
-    </form>
-</div>
-
-{{-- ══════════════════ PRODUCTS ══════════════════ --}}
-<section class="products-section" id="products-grid">
-    <div class="products-inner">
-        <div class="products-header">
-            <div>
-                @if($search || $category)
-                    <h2 style="font-size:22px;font-weight:700;margin-bottom:4px;">
-                        Hasil pencarian
-                        @if($search) untuk "<strong>{{ $search }}</strong>" @endif
-                        @if($category) dalam kategori "<strong>{{ $category }}</strong>" @endif
-                    </h2>
-                @else
-                    <h2 style="font-size:22px;font-weight:700;margin-bottom:4px;">Semua Produk</h2>
-                @endif
-                <p class="products-count">
-                    Menampilkan <strong>{{ $products->firstItem() ?? 0 }}–{{ $products->lastItem() ?? 0 }}</strong>
-                    dari <strong>{{ $products->total() }}</strong> produk
-                </p>
-            </div>
-            @if($search || $category)
-                <a href="{{ route('shop.index') }}" class="filter-chip" style="margin-left:auto;" id="clear-filter-btn">
-                    <i class="fa-solid fa-xmark"></i> Hapus Filter
-                </a>
-            @endif
-        </div>
-
-        @if($products->isEmpty())
-            <div class="empty-state">
-                <i class="fa-solid fa-box-open"></i>
-                <h3>Produk tidak ditemukan</h3>
-                <p>Coba ubah kata kunci pencarian atau hapus filter yang aktif.</p>
-                <a href="{{ route('shop.index') }}" class="btn-detail" style="max-width:200px;margin:0 auto;">
-                    Lihat Semua Produk
-                </a>
-            </div>
-        @else
-            <div class="products-grid">
-                @foreach($products as $product)
-                    @include('shop.partials.product_card', ['product' => $product])
-                @endforeach
+            <div class="controls-context-note">
+                <i class="fa-solid fa-circle-info" style="color: var(--cat-emerald-600);" aria-hidden="true"></i>
+                <span>Status stok adalah gabungan semua cabang. Pilihan ambil di toko atau kirim kurir diisi saat checkout.</span>
             </div>
 
-            {{-- Pagination --}}
-            @if($products->hasPages())
-                <div class="pagination-wrap">
-                    {{-- Previous --}}
-                    @if($products->onFirstPage())
-                        <span class="page-item disabled"><span class="page-link"><i class="fa-solid fa-chevron-left"></i></span></span>
-                    @else
-                        <a href="{{ $products->previousPageUrl() }}" class="page-link" id="pagination-prev"><i class="fa-solid fa-chevron-left"></i></a>
-                    @endif
-
-                    {{-- Page numbers --}}
-                    @foreach($products->getUrlRange(max(1,$products->currentPage()-2), min($products->lastPage(),$products->currentPage()+2)) as $page => $url)
-                        @if($page == $products->currentPage())
-                            <span class="page-item active"><span class="page-link">{{ $page }}</span></span>
-                        @else
-                            <a href="{{ $url }}" class="page-link" id="pagination-page-{{ $page }}">{{ $page }}</a>
-                        @endif
+            {{-- Row 2: Horizontal Category Chips + Sort Pills --}}
+            <div class="controls-filter-row">
+                <div class="filter-scroll-track" role="tablist" aria-label="Filter kategori">
+                    <button type="button"
+                            class="cat-chip-btn"
+                            :class="activeCategory === '' ? 'is-active' : ''"
+                            @click="activeCategory = ''"
+                            id="filter-all">
+                        Semua ({{ $totalCatalogCount }})
+                    </button>
+                    @foreach($categories as $cat)
+                        <button type="button"
+                                class="cat-chip-btn"
+                                :class="activeCategory === {{ json_encode($cat) }} ? 'is-active' : ''"
+                                @click="activeCategory = {{ json_encode($cat) }}"
+                                id="filter-cat-{{ Str::slug($cat) }}">
+                            {{ $cat }}
+                        </button>
                     @endforeach
+                </div>
 
-                    {{-- Next --}}
-                    @if($products->hasMorePages())
-                        <a href="{{ $products->nextPageUrl() }}" class="page-link" id="pagination-next"><i class="fa-solid fa-chevron-right"></i></a>
-                    @else
-                        <span class="page-item disabled"><span class="page-link"><i class="fa-solid fa-chevron-right"></i></span></span>
+                <div class="sort-pill-wrap" role="group" aria-label="Urutkan produk">
+                    <button type="button"
+                            class="sort-pill-btn"
+                            :class="sortBy === 'name_asc' ? 'is-active' : ''"
+                            @click="sortBy = 'name_asc'">
+                        A–Z
+                    </button>
+                    <button type="button"
+                            class="sort-pill-btn"
+                            :class="sortBy === 'price_asc' ? 'is-active' : ''"
+                            @click="sortBy = 'price_asc'">
+                        Termurah
+                    </button>
+                    <button type="button"
+                            class="sort-pill-btn"
+                            :class="sortBy === 'price_desc' ? 'is-active' : ''"
+                            @click="sortBy = 'price_desc'">
+                        Termahal
+                    </button>
+                    <button type="button"
+                            class="sort-pill-btn"
+                            :class="sortBy === 'name_desc' ? 'is-active' : ''"
+                            @click="sortBy = 'name_desc'">
+                        Z–A
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    {{-- ══════════════════ BANNER PROMO SLIDER ══════════════════ --}}
+    @if(isset($banners) && $banners->isNotEmpty())
+        <section class="promo-slider-section" id="promo-slider-section" x-show="!isFiltering">
+            <div class="promo-slider-inner">
+                <div class="promo-slider-header">
+                    <div class="promo-slider-title">
+                        <i class="fa-solid fa-bullhorn" aria-hidden="true"></i>
+                        <span>Promo Spesial</span>
+                    </div>
+                    @if($banners->count() > 1)
+                        <div class="promo-slider-dots" id="promo-dots">
+                            @foreach($banners as $i => $b)
+                                <button type="button"
+                                        class="promo-dot {{ $i === 0 ? 'active' : '' }}"
+                                        onclick="gotoSlide({{ $i }})"
+                                        aria-label="Slide {{ $i + 1 }}"></button>
+                            @endforeach
+                        </div>
                     @endif
                 </div>
-            @endif
-        @endif
-    </div>
-</section>
+
+                <div class="promo-track-wrap" style="position: relative;">
+                    <div class="promo-track" id="promo-track">
+                        @foreach($banners as $banner)
+                            <div class="promo-slide">
+                                <div class="promo-slide-bg" style="background: linear-gradient(135deg, {{ $banner->bg_from ?? '#065f46' }} 0%, {{ $banner->bg_to ?? '#047857' }} 100%);"></div>
+                                @if($banner->image_path)
+                                    <img src="/storage/{{ $banner->image_path }}"
+                                         alt="{{ $banner->title }}"
+                                         class="promo-slide-img"
+                                         loading="lazy">
+                                @endif
+                                <div class="promo-slide-content">
+                                    @if($banner->badge_text)
+                                        <div class="promo-slide-badge">
+                                            <i class="fa-solid fa-tag" aria-hidden="true"></i>
+                                            {{ $banner->badge_text }}
+                                        </div>
+                                    @endif
+                                    <div class="promo-slide-title">{!! nl2br(e($banner->title)) !!}</div>
+                                    @if($banner->subtitle)
+                                        <div class="promo-slide-subtitle">{{ $banner->subtitle }}</div>
+                                    @endif
+                                    @if($banner->button_text && $banner->button_url)
+                                        <a href="{{ $banner->button_url }}"
+                                           class="promo-slide-btn"
+                                           style="color: {{ $banner->bg_from ?? '#065f46' }};">
+                                            {{ $banner->button_text }}
+                                            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                                        </a>
+                                    @endif
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+
+                    @if($banners->count() > 1)
+                        <button type="button" class="promo-nav-btn promo-nav-prev" onclick="prevSlide()" aria-label="Slide sebelumnya">
+                            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="promo-nav-btn promo-nav-next" onclick="nextSlide()" aria-label="Slide berikutnya">
+                            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+                        </button>
+                    @endif
+                </div>
+            </div>
+        </section>
+    @endif
+
+    {{-- ══════════════════ PRODUK UNGGULAN ══════════════════ --}}
+    @if(isset($featuredProducts) && $featuredProducts->isNotEmpty())
+        <section class="catalog-section" id="featured-section" x-show="!isFiltering">
+            <div class="catalog-section-header">
+                <div>
+                    <h2 class="catalog-section-title">Pilihan Kurma Unggulan</h2>
+                    <p class="catalog-section-meta">Rekomendasi terlaris dengan status ketersediaan gabungan semua cabang.</p>
+                </div>
+            </div>
+            <div class="catalog-grid">
+                @foreach($featuredProducts as $product)
+                    @include('shop.partials.product_card', ['product' => $product, 'isFeatured' => true])
+                @endforeach
+            </div>
+        </section>
+    @endif
+
+    {{-- ══════════════════ KATALOG PRODUK INSTAN ══════════════════ --}}
+    <section class="catalog-section catalog-section--main" id="products-grid">
+        <div class="catalog-section-header">
+            <div>
+                <h2 class="catalog-section-title" x-text="activeCategory ? activeCategory : 'Semua Produk'"></h2>
+                <p class="catalog-section-meta">
+                    Menampilkan <strong x-text="filteredProducts.length"></strong> dari <strong>{{ $totalCatalogCount }}</strong> produk
+                </p>
+            </div>
+            <button type="button"
+                    class="reset-filter-btn"
+                    x-show="isFiltering"
+                    @click="resetFilters()"
+                    style="display: none;"
+                    id="clear-filter-btn">
+                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                <span>Reset Filter</span>
+            </button>
+        </div>
+
+        <div class="catalog-empty-state" x-show="filteredProducts.length === 0" style="display: none;">
+            <i class="fa-solid fa-box-open" aria-hidden="true"></i>
+            <h3>Produk belum ditemukan</h3>
+            <p>Coba gunakan kata kunci lain atau tampilkan semua kategori yang tersedia.</p>
+            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="resetFilters()">
+                Tampilkan Semua Produk
+            </button>
+        </div>
+
+        <div class="catalog-grid" x-show="filteredProducts.length > 0">
+            <template x-for="product in filteredProducts" :key="product.id">
+                @include('shop.partials.product_card', ['alpineMode' => true])
+            </template>
+        </div>
+    </section>
+
+</div>
 
 @endsection
 
 @push('scripts')
 <script>
-function applySort(value) {
-    const params = new URLSearchParams(window.location.search);
-    params.set('sort', value);
-    params.delete('page');
-    window.location.href = '{{ route("shop.index") }}?' + params.toString();
-}
-
-// Smooth scroll to products when clicking hero CTA
-document.getElementById('hero-browse-btn')?.addEventListener('click', function(e) {
-    e.preventDefault();
-    document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-});
-
-// Auto-scroll to products grid if search or category is active in URL query parameters
-document.addEventListener('DOMContentLoaded', function() {
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.has('search') || urlParams.has('category')) {
-        const grid = document.getElementById('products-grid');
-        if (grid) {
-            const yOffset = -90;
-            const y = grid.getBoundingClientRect().top + window.pageYOffset + yOffset;
-            window.scrollTo({ top: y, behavior: 'auto' });
+document.addEventListener('alpine:init', () => {
+    Alpine.data('catalogApp', () => {
+        let payload = { products: [], branches: {}, whatsapp: '6281234567890', initial: {} };
+        const el = document.getElementById('shop-catalog-payload');
+        if (el) {
+            try {
+                payload = JSON.parse(el.textContent || '{}');
+            } catch (e) {
+                console.error('Failed to parse catalog payload', e);
+            }
         }
-    }
+
+        const initial = payload.initial || {};
+
+        return {
+            allProducts: Array.isArray(payload.products) ? payload.products : [],
+            branches: payload.branches || {},
+            catalogWhatsapp: payload.whatsapp || '6281234567890',
+            searchQuery: initial.q || '',
+            activeCategory: initial.category || '',
+            sortBy: initial.sort || 'name_asc',
+            activeBranch: 'all',
+            orderMode: 'delivery',
+
+            init() {
+                this.$watch('filteredProducts', () => {
+                    this.$nextTick(() => {
+                        if (typeof updateAllWishlistButtons === 'function') updateAllWishlistButtons();
+                        if (typeof updateAllCompareButtons === 'function') updateAllCompareButtons();
+                    });
+                });
+            },
+
+            get isFiltering() {
+                return this.searchQuery.trim() !== '' || this.activeCategory !== '';
+            },
+
+            get filteredProducts() {
+                let list = this.allProducts;
+
+                if (this.activeCategory) {
+                    const targetCat = this.activeCategory.toLowerCase();
+                    list = list.filter(p => (p.category || '').toLowerCase() === targetCat);
+                }
+
+                const q = this.searchQuery.trim().toLowerCase();
+                if (q) {
+                    const words = q.split(/\s+/).filter(Boolean);
+                    list = list.filter(p => {
+                        const haystack = `${p.name || ''} ${p.sku || ''} ${p.category || ''}`.toLowerCase();
+                        return words.every(w => haystack.includes(w));
+                    });
+                }
+
+                const sorted = [...list];
+                const getDisplayPrice = (p) => p.price_unit === 'gram' ? this.getGramTotalPrice(p, 500) : (p.selling_price || 0);
+
+                if (this.sortBy === 'price_asc') {
+                    sorted.sort((a, b) => getDisplayPrice(a) - getDisplayPrice(b));
+                } else if (this.sortBy === 'price_desc') {
+                    sorted.sort((a, b) => getDisplayPrice(b) - getDisplayPrice(a));
+                } else if (this.sortBy === 'name_desc') {
+                    sorted.sort((a, b) => (b.name || '').localeCompare(a.name || '', 'id', { sensitivity: 'base' }));
+                } else {
+                    sorted.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'id', { sensitivity: 'base' }));
+                }
+
+                return sorted;
+            },
+
+            resetFilters() {
+                this.searchQuery = '';
+                this.activeCategory = '';
+                this.sortBy = 'name_asc';
+            },
+
+            getBranchStatus(branchStatus) {
+                if (!branchStatus) return 'empty';
+                return branchStatus[this.activeBranch] || 'empty';
+            },
+
+            getStockStatusLabel(branchStatus) {
+                const status = this.getBranchStatus(branchStatus);
+                if (status === 'available') return 'Tersedia';
+                if (status === 'low') return 'Stok Menipis';
+                return 'Habis';
+            },
+
+            formatPrice(num) {
+                return new Intl.NumberFormat('id-ID').format(Number(num) || 0);
+            },
+
+            getGramLabel(grams) {
+                if (grams === 1000) return '1 kg';
+                return `${grams}g`;
+            },
+
+            getGramTotalPrice(product, grams) {
+                if (Array.isArray(product.gram_breakdowns) && product.gram_breakdowns.length > 0) {
+                    const found = product.gram_breakdowns.find(b => b.qty === grams);
+                    if (found) return found.price;
+                }
+                return (product.selling_price || 0) * grams;
+            },
+
+            formatWholesaleSummary(product) {
+                if (!Array.isArray(product.price_tiers) || product.price_tiers.length === 0) return '';
+                if (product.price_unit === 'gram') {
+                    return product.price_tiers.slice(0, 3).map(t => {
+                        const min = Number(t.min_qty || 0);
+                        const label = min >= 1000 ? `${(min / 1000).toFixed(min % 1000 === 0 ? 0 : 1)} kg` : `${min}g`;
+                        return `Min. ${label}: Rp ${this.formatPrice(t.price)}/g`;
+                    }).join(' · ');
+                }
+                return product.price_tiers.slice(0, 3).map(t => {
+                    const min = Number(t.min_qty || 1);
+                    return `Min. ${min} ${product.price_unit}: Rp ${this.formatPrice(t.price)}`;
+                }).join(' · ');
+            },
+
+            buildWhatsappUrl(product, selectedGrams) {
+                const qtyText = product.price_unit === 'gram'
+                    ? this.getGramLabel(selectedGrams || 500)
+                    : `1 ${product.price_unit}`;
+
+                const message = [
+                    'Halo Admin Pusat Kurma Cianjur, saya ingin memesan:',
+                    `- Produk: *${product.name}* (${qtyText})`,
+                    '',
+                    'Mohon konfirmasi ketersediaan, cabang pengambilan atau ongkir, dan total pembayarannya. Terima kasih.'
+                ].join('\n');
+
+                return `https://wa.me/${this.catalogWhatsapp}?text=${encodeURIComponent(message)}`;
+            },
+
+            addProductToCart(product, selectedGrams) {
+                if (this.getBranchStatus(product.branch_status) === 'empty') return;
+                const qty = product.price_unit === 'gram' ? (selectedGrams || 500) : 1;
+                if (typeof window.addToCart === 'function') {
+                    window.addToCart({
+                        id: product.id,
+                        sku: product.sku,
+                        name: product.name,
+                        selling_price: product.selling_price,
+                        price_unit: product.price_unit,
+                        image_path: product.image_path,
+                        weight_grams: product.weight_grams || 500,
+                        price_tiers: product.price_tiers || null,
+                    }, qty);
+                }
+            },
+
+            handleWishlist(product) {
+                if (typeof window.toggleWishlist === 'function') {
+                    window.toggleWishlist({
+                        id: product.id,
+                        name: product.name,
+                        price: product.selling_price,
+                        unit: product.price_unit,
+                        img: product.image_url || '',
+                        category: product.category || '',
+                    });
+                }
+            },
+
+            handleCompare(product) {
+                if (typeof window.toggleCompare === 'function') {
+                    window.toggleCompare({
+                        id: product.id,
+                        name: product.name,
+                        price: product.selling_price,
+                        unit: product.price_unit,
+                        img: product.image_url || '',
+                        category: product.category || '',
+                    });
+                }
+            }
+        };
+    });
 });
-
-/**
- * Simpan pilihan porsi (gram) aktif per produk.
- * Key: product_id, Value: { qty, price }
- */
-const selectedPortions = {};
-
-/**
- * Dipanggil saat user klik salah satu pill porsi (gram).
- */
-function selectPill(el, productId, qty, label, price) {
-    // Hapus kelas active dari semua pill di produk ini
-    const card = document.getElementById('product-card-' + productId);
-    if (!card) return;
-    card.querySelectorAll('.price-pill').forEach(p => p.classList.remove('active'));
-    el.classList.add('active');
-
-    // Simpan pilihan
-    selectedPortions[productId] = { qty, price, label };
-}
-
-/**
- * Tambah ke keranjang dari kartu katalog.
- * Untuk produk gram, gunakan pilihan pill aktif; untuk lainnya qty=1.
- */
-function addToCartFromCard(productId, product) {
-    let qty = 1;
-
-    if (product.price_unit === 'gram') {
-        // Ambil dari selectedPortions, default 500g jika belum pilih
-        const sel = selectedPortions[productId];
-        qty = sel ? sel.qty : 500;
-    } else if (product.price_unit === 'kg') {
-        qty = 1;
-    }
-
-    // Panggil fungsi addToCart global dari layout shop
-    if (typeof addToCart === 'function') {
-        addToCart(product, qty);
-    } else {
-        console.warn('addToCart function not found');
-    }
-}
 
 /* ─── Promo Banner Slider ─── */
 (function () {
-    const track   = document.getElementById('promo-track');
+    const track = document.getElementById('promo-track');
     const dotsWrap = document.getElementById('promo-dots');
     if (!track) return;
 
     const slides = track.querySelectorAll('.promo-slide');
-    const total  = slides.length;
+    const total = slides.length;
     if (total <= 1) return;
 
     let current = 0;
@@ -1132,18 +1459,15 @@ function addToCartFromCard(productId, product) {
         autoTimer = setInterval(() => { current = (current + 1) % total; updateSlider(); }, 5000);
     }
 
-    // Start auto-slide
     autoTimer = setInterval(() => { current = (current + 1) % total; updateSlider(); }, 5000);
 
-    // Touch / swipe support
     let touchStartX = 0;
     track.addEventListener('touchstart', e => { touchStartX = e.touches[0].clientX; }, { passive: true });
     track.addEventListener('touchend', e => {
         const diff = touchStartX - e.changedTouches[0].clientX;
-        if (Math.abs(diff) > 40) diff > 0 ? nextSlide() : prevSlide();
+        if (Math.abs(diff) > 40) diff > 0 ? window.nextSlide() : window.prevSlide();
     }, { passive: true });
 
-    // Pause on hover
     track.closest('.promo-track-wrap')?.addEventListener('mouseenter', () => clearInterval(autoTimer));
     track.closest('.promo-track-wrap')?.addEventListener('mouseleave', resetAuto);
 })();

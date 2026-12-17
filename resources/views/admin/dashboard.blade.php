@@ -4116,12 +4116,38 @@
                     </button>
                 </form>
             </div>
-            <form action="{{ route('admin.settings.update') }}" method="POST" class="w-full flex flex-col gap-6">
+            @php
+                $shopPreviewInit = [
+                    'name' => $settings['shop_name'] ?? 'Pusat Kurma',
+                    'tagline' => $settings['shop_tagline'] ?? 'Cianjur Premium Dates',
+                    'whatsapp' => $settings['shop_whatsapp'] ?? '6281234567890',
+                    'heroBadge' => $settings['shop_hero_badge'] ?? '',
+                    'heroTitle' => $settings['shop_hero_title'] ?? 'Katalog Digital Pusat Kurma Cianjur',
+                    'heroDesc' => $settings['shop_hero_desc'] ?? 'Cek pilihan kurma premium, oleh-oleh haji, dan status ketersediaan dari cabang Cianjur Kota Muka dan Ciranjang.',
+                    'description' => $settings['shop_description'] ?? 'Distributor kurma premium terpercaya sejak 2010.',
+                    'address' => $settings['shop_address'] ?? 'Cianjur, Jawa Barat',
+                    'phone' => $settings['shop_phone'] ?? '+62 812-3456-7890',
+                    'hours' => $settings['shop_operational_hours'] ?? 'Senin–Sabtu: 08.00–17.00',
+                    'copyright' => $settings['shop_copyright'] ?? 'Pusat Kurma. Semua hak dilindungi.',
+                    'maintenanceNotice' => $settings['shop_maintenance_notice'] ?? 'Kami sedang melakukan pemeliharaan sistem & pembaruan stok berkala. Untuk pemesanan produk dan informasi kurma, silakan hubungi layanan WhatsApp kami.',
+                ];
+            @endphp
+            <form action="{{ route('admin.settings.update') }}"
+                  method="POST"
+                  class="w-full flex flex-col gap-6"
+                  x-data="{
+                      shopEnabled: {{ ($settings['shop_enabled'] ?? '1') !== '0' ? 'true' : 'false' }},
+                      previewMode: 'desktop',
+                      preview: {{ json_encode($shopPreviewInit) }},
+                      sanitizedHeroTitle() {
+                          const raw = this.preview.heroTitle || 'Katalog Digital Pusat Kurma Cianjur';
+                          return raw.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '').replace(/\son\w+\s*=/gi, ' data-removed=');
+                      }
+                  }">
                 @csrf
 
                 <!-- SAKLAR STATUS TOKO ONLINE (SHOP PUBLIK) -->
                 <div x-data="{
-                        shopEnabled: {{ ($settings['shop_enabled'] ?? '1') !== '0' ? 'true' : 'false' }},
                         isToggling: false,
                         async toggleShop() {
                             if (this.isToggling) return;
@@ -4238,6 +4264,7 @@
                             </label>
                             <textarea name="settings[shop_maintenance_notice]" 
                                       rows="2" 
+                                      x-model="preview.maintenanceNotice"
                                       placeholder="Masukkan pesan yang akan dibaca pengunjung saat toko ditutup sementara..."
                                       class="w-full border-slate-200 dark:border-dp-700 rounded-xl focus:border-rose-500 focus:ring-rose-500 font-semibold shadow-inner text-xs py-2 px-3 text-slate-700 dark:text-purple-100 bg-white dark:bg-dp-900">{{ $settings['shop_maintenance_notice'] ?? 'Kami sedang melakukan pemeliharaan sistem & pembaruan stok berkala. Untuk pemesanan produk dan informasi kurma, silakan hubungi layanan WhatsApp kami.' }}</textarea>
                             <div class="flex items-center justify-between text-[11px] text-slate-400 flex-wrap gap-2">
@@ -4266,6 +4293,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Nama Toko (Header)</label>
                                     <input type="text" 
                                            name="settings[shop_name]" 
+                                           x-model="preview.name"
                                            value="{{ $settings['shop_name'] ?? '' }}" 
                                            placeholder="Contoh: Pusat Kurma" 
                                            class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">
@@ -4274,6 +4302,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Tagline Toko</label>
                                     <input type="text" 
                                            name="settings[shop_tagline]" 
+                                           x-model="preview.tagline"
                                            value="{{ $settings['shop_tagline'] ?? '' }}" 
                                            placeholder="Contoh: Cianjur - Premium Dates" 
                                            class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">
@@ -4282,6 +4311,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Nomor WhatsApp Link (Format: 628xxx)</label>
                                     <input type="text" 
                                            name="settings[shop_whatsapp]" 
+                                           x-model="preview.whatsapp"
                                            value="{{ $settings['shop_whatsapp'] ?? '' }}" 
                                            placeholder="Contoh: 6281234567890 (Tanpa tanda + atau spasi)" 
                                            class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">
@@ -4298,6 +4328,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Badge Hero (Teks Kecil di Atas)</label>
                                     <input type="text" 
                                            name="settings[shop_hero_badge]" 
+                                           x-model="preview.heroBadge"
                                            value="{{ $settings['shop_hero_badge'] ?? '' }}" 
                                            placeholder="Contoh: Kurma Premium Berkualitas Tinggi" 
                                            class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">
@@ -4306,6 +4337,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Judul Hero (Mendukung tag HTML seperti &lt;span class="highlight"&gt;)</label>
                                     <input type="text" 
                                            name="settings[shop_hero_title]" 
+                                           x-model="preview.heroTitle"
                                            value="{{ $settings['shop_hero_title'] ?? '' }}" 
                                            placeholder="Contoh: Temukan <span class='highlight'>Kurma Terbaik</span>" 
                                            class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">
@@ -4314,6 +4346,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Deskripsi Hero</label>
                                     <textarea name="settings[shop_hero_desc]" 
                                               rows="3" 
+                                              x-model="preview.heroDesc"
                                               placeholder="Masukkan teks paragraf deskripsi di bawah judul..." 
                                               class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">{{ $settings['shop_hero_desc'] ?? '' }}</textarea>
                                 </div>
@@ -4466,6 +4499,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Deskripsi Toko (Footer)</label>
                                     <textarea name="settings[shop_description]" 
                                               rows="3" 
+                                              x-model="preview.description"
                                               placeholder="Masukkan deskripsi singkat tentang toko..." 
                                               class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">{{ $settings['shop_description'] ?? '' }}</textarea>
                                 </div>
@@ -4473,6 +4507,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Alamat Lengkap Toko</label>
                                     <textarea name="settings[shop_address]" 
                                               rows="2" 
+                                              x-model="preview.address"
                                               placeholder="Masukkan alamat toko..." 
                                               class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">{{ $settings['shop_address'] ?? '' }}</textarea>
                                 </div>
@@ -4480,6 +4515,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Telepon Tampilan (Teks)</label>
                                     <input type="text" 
                                            name="settings[shop_phone]" 
+                                           x-model="preview.phone"
                                            value="{{ $settings['shop_phone'] ?? '' }}" 
                                            placeholder="Contoh: +62 812-3456-7890" 
                                            class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">
@@ -4488,6 +4524,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Jam Operasional</label>
                                     <input type="text" 
                                            name="settings[shop_operational_hours]" 
+                                           x-model="preview.hours"
                                            value="{{ $settings['shop_operational_hours'] ?? '' }}" 
                                            placeholder="Contoh: Senin–Sabtu: 08.00–17.00" 
                                            class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">
@@ -4496,6 +4533,7 @@
                                     <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Teks Hak Cipta (Copyright)</label>
                                     <input type="text" 
                                            name="settings[shop_copyright]" 
+                                           x-model="preview.copyright"
                                            value="{{ $settings['shop_copyright'] ?? '' }}" 
                                            placeholder="Contoh: Pusat Kurma Cianjur. Semua hak dilindungi." 
                                            class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 font-semibold shadow-inner text-sm py-2.5 px-4">
@@ -4505,8 +4543,117 @@
 
                     </div>
 
-                    <!-- RIGHT COLUMN: Social Media & Save Button (4 cols) -->
-                    <div class="lg:col-span-4 flex flex-col gap-6">
+                    <!-- RIGHT COLUMN: Live Preview, Social Media & Save Button (4 cols) -->
+                    <div class="lg:col-span-4 flex flex-col gap-6 lg:sticky lg:top-6">
+
+                        <!-- Live Preview Card -->
+                        <div class="admin-card bg-white p-5 rounded-3xl border border-slate-100 shadow-md flex flex-col gap-3">
+                            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                                    <span class="text-xs font-black text-emerald-800 uppercase tracking-wider">Pratinjau Langsung</span>
+                                </div>
+                                <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                                    <button type="button"
+                                            @click="previewMode = 'desktop'"
+                                            :class="previewMode === 'desktop' ? 'bg-white text-emerald-800 shadow-sm' : 'text-slate-500'"
+                                            class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition">
+                                        Desktop
+                                    </button>
+                                    <button type="button"
+                                            @click="previewMode = 'mobile'"
+                                            :class="previewMode === 'mobile' ? 'bg-white text-emerald-800 shadow-sm' : 'text-slate-500'"
+                                            class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition">
+                                        Mobile
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Preview Frame -->
+                            <div class="rounded-2xl border border-slate-200 bg-[#fdfaf5] overflow-hidden shadow-inner transition-all duration-200"
+                                 :class="previewMode === 'mobile' ? 'max-w-[300px] mx-auto w-full ring-4 ring-slate-800/10' : 'w-full'">
+
+                                <!-- Mini Navbar -->
+                                <div class="bg-white/95 border-b border-emerald-900/10 px-3 py-2 flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <div class="w-6 h-6 rounded-lg bg-emerald-700 text-white flex items-center justify-center text-[10px] shrink-0">
+                                            <i class="fa-solid fa-seedling"></i>
+                                        </div>
+                                        <div class="min-w-0 leading-tight">
+                                            <div class="text-[11px] font-bold text-emerald-950 truncate" x-text="preview.name || 'Pusat Kurma'"></div>
+                                            <div class="text-[8px] text-amber-600 font-medium truncate" x-text="preview.tagline || 'Cianjur Premium Dates'"></div>
+                                        </div>
+                                    </div>
+                                    <span class="px-2 py-1 rounded-full bg-emerald-600 text-white text-[9px] font-bold shrink-0">
+                                        WA
+                                    </span>
+                                </div>
+
+                                <!-- Shop Aktif Preview -->
+                                <template x-if="shopEnabled">
+                                    <div>
+                                        <!-- Mini Hero -->
+                                        <div class="bg-gradient-to-br from-[#022c22] via-[#064e3b] to-[#065f46] px-3.5 py-4 text-white border-b-2 border-amber-500/50">
+                                            <template x-if="(preview.heroBadge || '').trim() !== ''">
+                                                <div class="inline-block px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[8px] font-bold mb-1.5"
+                                                     x-text="preview.heroBadge"></div>
+                                            </template>
+                                            <div class="text-sm font-bold leading-snug mb-1 [&_.highlight]:text-amber-300"
+                                                 x-html="sanitizedHeroTitle()"></div>
+                                            <p class="text-[10px] text-white/80 leading-relaxed line-clamp-3 mb-2.5"
+                                               x-text="preview.heroDesc || 'Cek pilihan kurma premium dan status ketersediaan stok.'"></p>
+                                            <div class="bg-white rounded-lg px-2.5 py-1.5 text-[9px] text-slate-400 flex items-center justify-between">
+                                                <span>Cari kurma sukari, ajwa...</span>
+                                                <span class="text-emerald-800 font-bold">Cari</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Mini Product Cards -->
+                                        <div class="p-3 grid grid-cols-2 gap-2">
+                                            <div class="bg-white rounded-xl border border-slate-200 p-2">
+                                                <div class="h-10 rounded-lg bg-emerald-50 mb-1.5 flex items-center justify-center text-emerald-700/40 text-xs">Kurma</div>
+                                                <div class="text-[9px] font-bold text-slate-800 truncate">Kurma Sukari</div>
+                                                <div class="text-[9px] font-extrabold text-emerald-800">Rp 45.000</div>
+                                            </div>
+                                            <div class="bg-white rounded-xl border border-slate-200 p-2">
+                                                <div class="h-10 rounded-lg bg-amber-50 mb-1.5 flex items-center justify-center text-amber-700/40 text-xs">Kurma</div>
+                                                <div class="text-[9px] font-bold text-slate-800 truncate">Kurma Ajwa</div>
+                                                <div class="text-[9px] font-extrabold text-emerald-800">Rp 95.000</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <!-- Maintenance Preview -->
+                                <template x-if="!shopEnabled">
+                                    <div class="p-4 text-center bg-rose-50/70">
+                                        <div class="inline-block px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[9px] font-bold mb-1.5">Mode Pemeliharaan</div>
+                                        <div class="text-xs font-bold text-slate-800 mb-1">Toko Tutup Sementara</div>
+                                        <p class="text-[10px] text-slate-600 leading-relaxed mb-2.5" x-text="preview.maintenanceNotice"></p>
+                                        <span class="inline-block px-3 py-1 rounded-full bg-emerald-600 text-white text-[9px] font-bold">Hubungi WhatsApp</span>
+                                    </div>
+                                </template>
+
+                                <!-- Mini Footer -->
+                                <div class="bg-[#022c22] text-white/80 px-3.5 py-3 text-[9px] space-y-1">
+                                    <div class="font-bold text-white" x-text="preview.name || 'Pusat Kurma'"></div>
+                                    <div class="text-white/60 line-clamp-2" x-text="preview.description"></div>
+                                    <div class="text-white/70 pt-1 border-t border-white/10">
+                                        <div class="truncate" x-text="preview.address"></div>
+                                        <div x-text="(preview.phone || '') + ' · ' + (preview.hours || '')"></div>
+                                    </div>
+                                    <div class="text-[8px] text-white/40 pt-1" x-text="'© {{ date('Y') }} ' + (preview.copyright || 'Pusat Kurma.')"></div>
+                                </div>
+                            </div>
+
+                            <a href="{{ route('shop.index') }}?preview=1" target="_blank"
+                               class="w-full py-2 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                                <span>Buka Halaman Asli (/shop?preview=1)</span>
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
+                                </svg>
+                            </a>
+                        </div>
                         
                         <!-- Social Media Links Card -->
                         <div class="admin-card bg-white p-6 rounded-3xl border border-slate-100 shadow-md flex flex-col gap-4">
