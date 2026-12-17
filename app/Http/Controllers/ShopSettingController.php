@@ -49,7 +49,7 @@ class ShopSettingController extends Controller
             Setting::set('shop_enabled', '0');
         }
 
-        return redirect()->back()->with('success', 'Pengaturan shop berhasil diperbarui!');
+        return redirect()->route('admin.dashboard', ['tab' => 'settings'])->with('success', 'Pengaturan shop berhasil diperbarui!');
     }
 
     /**
@@ -117,7 +117,7 @@ class ShopSettingController extends Controller
                         Setting::set('shop_branches', json_encode($store['branches']));
                     }
 
-                    return redirect()->back()->with('success', 'Berhasil melakukan sinkronisasi profil toko dari API web profil!');
+                    return redirect()->route('admin.dashboard', ['tab' => 'settings'])->with('success', 'Berhasil melakukan sinkronisasi profil toko dari API web profil!');
                 }
             }
 

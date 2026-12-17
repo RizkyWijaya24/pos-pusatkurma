@@ -256,7 +256,7 @@
     <script>
         function adminDashboardState() {
             return {
-        activeTab: 'inventory',
+        activeTab: new URLSearchParams(window.location.search).get('tab') || 'inventory',
         showProductModal: false,
         showDiagnoseModal: false,
         showCashierModal: false,
