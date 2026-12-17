@@ -19,7 +19,7 @@ class OrderTrackingController extends Controller
         $multipleOrders = null;
 
         // Ambil kata kunci dari form POST, query URL ?order_code=... atau ?q=...
-        $query = trim($request->input('order_code', $request->input('q', '')));
+        $query = mb_substr(trim((string) $request->input('order_code', $request->input('q', ''))), 0, 50);
 
         if (!empty($query)) {
             $orderCode   = $query;
@@ -42,7 +42,8 @@ class OrderTrackingController extends Controller
                             $q->orWhere('customer_phone', 'like', '%' . $cleanPhone . '%');
                         }
                     })
-                    ->latest();
+                    ->latest()
+                    ->limit(10);
 
                 $foundOrders = $ordersQuery->get();
 

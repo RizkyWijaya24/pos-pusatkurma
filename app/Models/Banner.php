@@ -22,6 +22,13 @@ class Banner extends Model
         'is_active',
     ];
 
+    protected static function booted(): void
+    {
+        $flush = static fn () => \App\Support\PosCache::flushProducts();
+        static::saved($flush);
+        static::deleted($flush);
+    }
+
     protected function casts(): array
     {
         return [

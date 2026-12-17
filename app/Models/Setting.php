@@ -8,13 +8,53 @@ class Setting extends Model
 {
     protected $fillable = ['key', 'value'];
 
+    private static ?array $memoryCache = null;
+
+    /**
+     * Ambil seluruh map settings dari memory + File Cache (0 query MySQL saat cache hit).
+     */
+    public static function allMap(): array
+    {
+        if (self::$memoryCache !== null) {
+            return self::$memoryCache;
+        }
+
+        try {
+            $map = \Illuminate\Support\Facades\Cache::store('file')->remember('shop_settings_file_v1', 86400, function () {
+                if (\Illuminate\Support\Facades\Schema::hasTable('settings')) {
+                    return self::pluck('value', 'key')->all();
+                }
+                return [];
+            });
+            self::$memoryCache = is_array($map) ? $map : [];
+        } catch (\Throwable) {
+            self::$memoryCache = [];
+        }
+
+        return self::$memoryCache;
+    }
+
     /**
      * Get setting value by key with fallback.
      */
     public static function get(string $key, $default = null)
     {
-        $setting = self::where('key', $key)->first();
-        return $setting ? $setting->value : $default;
+        $map = self::allMap();
+        if (array_key_exists($key, $map)) {
+            return $map[$key];
+        }
+
+        try {
+            $setting = self::where('key', $key)->first();
+            if ($setting) {
+                self::$memoryCache[$key] = $setting->value;
+                return $setting->value;
+            }
+        } catch (\Throwable) {
+            // Fallback ke default jika DB tidak tersedia
+        }
+
+        return $default;
     }
 
     /**
@@ -22,7 +62,12 @@ class Setting extends Model
      */
     public static function set(string $key, $value): self
     {
-        \Illuminate\Support\Facades\Cache::forget('shop_settings_global');
+        self::$memoryCache = null;
+        try {
+            \Illuminate\Support\Facades\Cache::forget('shop_settings_global');
+            \Illuminate\Support\Facades\Cache::store('file')->forget('shop_settings_file_v1');
+        } catch (\Throwable) {
+        }
         return self::updateOrCreate(['key' => $key], ['value' => $value]);
     }
 

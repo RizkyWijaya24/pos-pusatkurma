@@ -9,7 +9,9 @@ use App\Models\ProductReview;
 use App\Models\ProductStock;
 use App\Models\Setting;
 use App\Models\StockLocation;
+use App\Support\PosCache;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 
 class CatalogController extends Controller
@@ -131,13 +133,10 @@ class CatalogController extends Controller
     }
 
     /**
-     * GET /shop — Halaman katalog produk publik
+     * GET /shop — Halaman katalog produk publik (File-Cached + Auto Circuit-Breaker)
      */
     public function index(Request $request)
     {
-        $onlineLocation = $this->getOnlineLocation();
-        $branches = $this->resolvePublicBranches();
-
         $search = mb_substr(trim((string) $request->get('search', $request->get('q', ''))), 0, 80);
         $category = trim((string) $request->get('category', ''));
         $sort = (string) $request->get('sort', 'name_asc');
@@ -150,143 +149,171 @@ class CatalogController extends Controller
         $branchParam = (string) $request->get('branch', '');
         $modeParam = (string) $request->get('mode', '');
 
-        $allProducts = Product::where('is_active', true)
-            ->where('is_active_in_shop', true)
-            ->orderBy('name', 'asc')
-            ->get();
+        $version = PosCache::productsVersion();
+        $cacheKey = "shop_catalog_v{$version}";
+        $backupKey = 'shop_catalog_stale_backup';
 
-        // Eager load bundle components only if needed
-        $bundleProducts = $allProducts->where('is_bundle', true);
-        if ($bundleProducts->isNotEmpty()) {
-            $bundleProducts->load('bundleItems');
-        }
+        try {
+            $cached = Cache::store('file')->remember($cacheKey, 3600, function () {
+                $onlineLocation = $this->getOnlineLocation();
+                $branches = $this->resolvePublicBranches();
 
-        // Batch query stok semua cabang publik dalam 1 query (bebas N+1)
-        $locationIds = collect($branches)->pluck('location_id')->filter()->values()->all();
-        $stockProductIds = $allProducts->pluck('id')->all();
-        if ($bundleProducts->isNotEmpty()) {
-            $componentIds = $bundleProducts->flatMap(fn ($b) => $b->bundleItems->pluck('product_id'))->all();
-            $stockProductIds = array_values(array_unique(array_merge($stockProductIds, $componentIds)));
-        }
+                $allProducts = Product::where('is_active', true)
+                    ->where('is_active_in_shop', true)
+                    ->orderBy('name', 'asc')
+                    ->get();
 
-        $stockMap = [];
-        if (!empty($locationIds) && !empty($stockProductIds)) {
-            $stocks = ProductStock::whereIn('location_id', $locationIds)
-                ->whereIn('product_id', $stockProductIds)
-                ->get(['product_id', 'location_id', 'stock']);
-
-            foreach ($stocks as $row) {
-                $stockMap["{$row->product_id}_{$row->location_id}"] = (float) $row->stock;
-            }
-        }
-
-        $featuredIds = array_map('intval', json_decode(Setting::get('featured_product_ids', '[]'), true) ?: []);
-        $freeShippingIds = array_map('intval', json_decode(Setting::get('free_shipping_product_ids', '[]'), true) ?: []);
-
-        $categories = $allProducts
-            ->pluck('category')
-            ->filter(fn ($c) => is_string($c) && trim($c) !== '')
-            ->unique()
-            ->sort()
-            ->values();
-
-        $branchStatusByProduct = [];
-        $catalogProducts = [];
-
-        foreach ($allProducts as $product) {
-            $branchStatus = [];
-            $totalQty = 0.0;
-            foreach ($branches as $branchKey => $branchInfo) {
-                $locId = $branchInfo['location_id'];
-                if (!$locId) {
-                    $branchStatus[$branchKey] = 'empty';
-                    continue;
+                $bundleProducts = $allProducts->where('is_bundle', true);
+                if ($bundleProducts->isNotEmpty()) {
+                    $bundleProducts->load('bundleItems');
                 }
 
-                if ($product->is_bundle) {
-                    if ($product->bundleItems->isEmpty()) {
-                        $qty = 0.0;
-                    } else {
-                        $virtualStocks = $product->bundleItems->map(function ($item) use ($stockMap, $locId) {
-                            $componentQty = (float) ($stockMap["{$item->product_id}_{$locId}"] ?? 0.0);
-                            return $item->quantity > 0 ? floor($componentQty / $item->quantity) : 0.0;
+                $locationIds = collect($branches)->pluck('location_id')->filter()->values()->all();
+                $stockProductIds = $allProducts->pluck('id')->all();
+                if ($bundleProducts->isNotEmpty()) {
+                    $componentIds = $bundleProducts->flatMap(fn ($b) => $b->bundleItems->pluck('product_id'))->all();
+                    $stockProductIds = array_values(array_unique(array_merge($stockProductIds, $componentIds)));
+                }
+
+                $stockMap = [];
+                if (!empty($locationIds) && !empty($stockProductIds)) {
+                    $stocks = ProductStock::whereIn('location_id', $locationIds)
+                        ->whereIn('product_id', $stockProductIds)
+                        ->get(['product_id', 'location_id', 'stock']);
+
+                    foreach ($stocks as $row) {
+                        $stockMap["{$row->product_id}_{$row->location_id}"] = (float) $row->stock;
+                    }
+                }
+
+                $featuredIds = array_map('intval', json_decode(Setting::get('featured_product_ids', '[]'), true) ?: []);
+                $freeShippingIds = array_map('intval', json_decode(Setting::get('free_shipping_product_ids', '[]'), true) ?: []);
+
+                $categories = $allProducts
+                    ->pluck('category')
+                    ->filter(fn ($c) => is_string($c) && trim($c) !== '')
+                    ->unique()
+                    ->sort()
+                    ->values();
+
+                $branchStatusByProduct = [];
+                $catalogProducts = [];
+
+                foreach ($allProducts as $product) {
+                    $branchStatus = [];
+                    $totalQty = 0.0;
+                    foreach ($branches as $branchKey => $branchInfo) {
+                        $locId = $branchInfo['location_id'];
+                        if (!$locId) {
+                            $branchStatus[$branchKey] = 'empty';
+                            continue;
+                        }
+
+                        if ($product->is_bundle) {
+                            if ($product->bundleItems->isEmpty()) {
+                                $qty = 0.0;
+                            } else {
+                                $virtualStocks = $product->bundleItems->map(function ($item) use ($stockMap, $locId) {
+                                    $componentQty = (float) ($stockMap["{$item->product_id}_{$locId}"] ?? 0.0);
+                                    return $item->quantity > 0 ? floor($componentQty / $item->quantity) : 0.0;
+                                });
+                                $qty = (float) $virtualStocks->min();
+                            }
+                        } else {
+                            $qty = (float) ($stockMap["{$product->id}_{$locId}"] ?? 0.0);
+                        }
+
+                        $totalQty += $qty;
+                        $branchStatus[$branchKey] = $this->computeStockStatus($qty, (string) $product->price_unit);
+                    }
+
+                    $branchStatus['all'] = $this->computeStockStatus($totalQty, (string) $product->price_unit);
+                    $branchStatusByProduct[$product->id] = $branchStatus;
+
+                    $cleanTiers = [];
+                    if (!empty($product->price_tiers) && is_array($product->price_tiers)) {
+                        foreach ($product->price_tiers as $tier) {
+                            if (!isset($tier['price']) || $tier['price'] === '') {
+                                continue;
+                            }
+                            $cleanTiers[] = [
+                                'min_qty' => isset($tier['min_qty']) && $tier['min_qty'] !== '' ? (float) $tier['min_qty'] : null,
+                                'max_qty' => isset($tier['max_qty']) && $tier['max_qty'] !== '' ? (float) $tier['max_qty'] : null,
+                                'price' => (int) $tier['price'],
+                            ];
+                        }
+                        usort($cleanTiers, fn ($a, $b) => ($a['min_qty'] ?? 0) <=> ($b['min_qty'] ?? 0));
+                    }
+
+                    $isFeatured = in_array((int) $product->id, $featuredIds, true);
+                    $isFreeShipping = in_array((int) $product->id, $freeShippingIds, true);
+                    $basePrice = (int) $product->selling_price;
+                    $priceUnit = (string) $product->price_unit;
+
+                    $catalogProducts[] = [
+                        'id' => (int) $product->id,
+                        'sku' => (string) $product->sku,
+                        'name' => (string) $product->name,
+                        'category' => (string) ($product->category ?? ''),
+                        'selling_price' => $basePrice,
+                        'price_unit' => $priceUnit,
+                        'image_path' => (string) ($product->image_path ?? ''),
+                        'image_url' => $product->image_path ? asset('storage/' . $product->image_path) : null,
+                        'weight_grams' => (int) ($product->weight_grams ?? 500),
+                        'price_tiers' => $cleanTiers,
+                        'gram_breakdowns' => $priceUnit === 'gram' ? $this->buildGramBreakdowns($basePrice, $cleanTiers) : [],
+                        'is_featured' => $isFeatured,
+                        'is_free_shipping' => $isFreeShipping,
+                        'has_wholesale' => count($cleanTiers) > 0,
+                        'detail_url' => route('shop.product.show', $product),
+                        'branch_status' => $branchStatus,
+                    ];
+                }
+
+                $featuredProducts = collect();
+                if (!empty($featuredIds)) {
+                    $featuredProducts = $allProducts
+                        ->whereIn('id', $featuredIds)
+                        ->take(8)
+                        ->values()
+                        ->map(function ($product) use ($branchStatusByProduct) {
+                            $product->branch_status = $branchStatusByProduct[$product->id] ?? [
+                                'cianjur' => 'empty',
+                                'ciranjang' => 'empty',
+                                'all' => 'empty',
+                            ];
+                            return $product;
                         });
-                        $qty = (float) $virtualStocks->min();
-                    }
-                } else {
-                    $qty = (float) ($stockMap["{$product->id}_{$locId}"] ?? 0.0);
                 }
 
-                $totalQty += $qty;
-                $branchStatus[$branchKey] = $this->computeStockStatus($qty, (string) $product->price_unit);
+                $banners = Banner::active()->get();
+                $whatsappNumber = $this->normalizeWhatsappNumber(Setting::get('shop_whatsapp', '6281234567890'));
+                $totalCatalogCount = count($catalogProducts);
+
+                return compact(
+                    'categories',
+                    'onlineLocation',
+                    'featuredProducts',
+                    'banners',
+                    'catalogProducts',
+                    'branches',
+                    'whatsappNumber',
+                    'totalCatalogCount'
+                );
+            });
+
+            Cache::store('file')->put($backupKey, $cached, 86400);
+        } catch (\Throwable $e) {
+            // Circuit-breaker: sajikan stale backup dari file lokal jika DB sedang sibuk
+            $cached = Cache::store('file')->get($backupKey);
+            if (!$cached) {
+                $whatsapp = Setting::get('shop_whatsapp', '6281234567890');
+                $shopName = Setting::get('shop_name', 'Pusat Kurma');
+                $shopPhone = Setting::get('shop_phone', $whatsapp);
+                $notice = Setting::get('shop_maintenance_notice', 'Katalog sedang sibuk. Silakan hubungi kami langsung via WhatsApp.');
+                return response()->view('shop.maintenance', compact('notice', 'whatsapp', 'shopName', 'shopPhone'), 503);
             }
-
-            // Stok gabungan semua cabang (untuk katalog & mode pengiriman ekspedisi)
-            $branchStatus['all'] = $this->computeStockStatus($totalQty, (string) $product->price_unit);
-
-            $branchStatusByProduct[$product->id] = $branchStatus;
-
-            // Sanitize price_tiers strictly (only min_qty, max_qty, price)
-            $cleanTiers = [];
-            if (!empty($product->price_tiers) && is_array($product->price_tiers)) {
-                foreach ($product->price_tiers as $tier) {
-                    if (!isset($tier['price']) || $tier['price'] === '') {
-                        continue;
-                    }
-                    $cleanTiers[] = [
-                        'min_qty' => isset($tier['min_qty']) && $tier['min_qty'] !== '' ? (float) $tier['min_qty'] : null,
-                        'max_qty' => isset($tier['max_qty']) && $tier['max_qty'] !== '' ? (float) $tier['max_qty'] : null,
-                        'price' => (int) $tier['price'],
-                    ];
-                }
-                usort($cleanTiers, fn ($a, $b) => ($a['min_qty'] ?? 0) <=> ($b['min_qty'] ?? 0));
-            }
-
-            $isFeatured = in_array((int) $product->id, $featuredIds, true);
-            $isFreeShipping = in_array((int) $product->id, $freeShippingIds, true);
-            $basePrice = (int) $product->selling_price;
-            $priceUnit = (string) $product->price_unit;
-
-            $catalogProducts[] = [
-                'id' => (int) $product->id,
-                'sku' => (string) $product->sku,
-                'name' => (string) $product->name,
-                'category' => (string) ($product->category ?? ''),
-                'selling_price' => $basePrice,
-                'price_unit' => $priceUnit,
-                'image_path' => (string) ($product->image_path ?? ''),
-                'image_url' => $product->image_path ? asset('storage/' . $product->image_path) : null,
-                'weight_grams' => (int) ($product->weight_grams ?? 500),
-                'price_tiers' => $cleanTiers,
-                'gram_breakdowns' => $priceUnit === 'gram' ? $this->buildGramBreakdowns($basePrice, $cleanTiers) : [],
-                'is_featured' => $isFeatured,
-                'is_free_shipping' => $isFreeShipping,
-                'has_wholesale' => count($cleanTiers) > 0,
-                'detail_url' => route('shop.product.show', $product),
-                'branch_status' => $branchStatus,
-            ];
         }
-
-        // Featured products (tanpa membocorkan display_stock numerik)
-        $featuredProducts = collect();
-        if (!empty($featuredIds)) {
-            $featuredProducts = $allProducts
-                ->whereIn('id', $featuredIds)
-                ->take(8)
-                ->values()
-                ->map(function ($product) use ($branchStatusByProduct) {
-                    $product->branch_status = $branchStatusByProduct[$product->id] ?? [
-                        'cianjur' => 'empty',
-                        'ciranjang' => 'empty',
-                        'all' => 'empty',
-                    ];
-                    return $product;
-                });
-        }
-
-        $banners = Banner::active()->get();
-        $whatsappNumber = $this->normalizeWhatsappNumber(Setting::get('shop_whatsapp', '6281234567890'));
-        $totalCatalogCount = count($catalogProducts);
 
         $initialState = [
             'q' => $search,
@@ -296,20 +323,7 @@ class CatalogController extends Controller
             'mode' => in_array($modeParam, ['takeaway', 'delivery'], true) ? $modeParam : '',
         ];
 
-        return view('shop.index', compact(
-            'categories',
-            'search',
-            'category',
-            'sort',
-            'onlineLocation',
-            'featuredProducts',
-            'banners',
-            'catalogProducts',
-            'branches',
-            'whatsappNumber',
-            'totalCatalogCount',
-            'initialState'
-        ));
+        return view('shop.index', array_merge($cached, compact('search', 'category', 'sort', 'initialState')));
     }
 
     /**
@@ -386,24 +400,36 @@ class CatalogController extends Controller
      */
     public function hampers()
     {
-        $onlineLocation = $this->getOnlineLocation();
+        $version = PosCache::productsVersion();
+        $data = Cache::store('file')->remember("shop_hampers_v{$version}", 3600, function () {
+            $onlineLocation = $this->getOnlineLocation();
 
-        $products = Product::where('is_active', true)
-            ->where('is_active_in_shop', true)
-            ->where('is_bundle', false) // Hanya produk individual
-            ->orderBy('category')
-            ->orderBy('name')
-            ->get()
-            ->map(function ($p) use ($onlineLocation) {
-                $p->display_stock = $onlineLocation
-                    ? $p->getStockAtLocation($onlineLocation->id)
-                    : $p->getTotalStock();
+            $products = Product::where('is_active', true)
+                ->where('is_active_in_shop', true)
+                ->where('is_bundle', false)
+                ->orderBy('category')
+                ->orderBy('name')
+                ->get();
+
+            $stockQuery = ProductStock::whereIn('product_id', $products->pluck('id')->all());
+            if ($onlineLocation) {
+                $stockQuery->where('location_id', $onlineLocation->id);
+            }
+            $stockMap = $stockQuery->get(['product_id', 'stock'])
+                ->groupBy('product_id')
+                ->map(fn ($rows) => (float) $rows->sum('stock'));
+
+            $products->transform(function ($p) use ($stockMap) {
+                $p->display_stock = (float) ($stockMap[$p->id] ?? 0.0);
                 return $p;
             });
 
-        $categories = $products->pluck('category')->unique()->filter()->sort()->values();
+            $categories = $products->pluck('category')->unique()->filter()->sort()->values();
 
-        return view('shop.hampers', compact('products', 'categories'));
+            return compact('products', 'categories');
+        });
+
+        return view('shop.hampers', $data);
     }
 
     /**

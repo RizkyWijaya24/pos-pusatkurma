@@ -475,11 +475,16 @@ class ChatbotController extends Controller
      */
     private function getBestSellersFromAllBranches(int $limit = 4, bool $onlyKurma = false)
     {
-        // 1. Ambil transaksi dari semua cabang
-        $transactions = Transaction::select('items_summary')
-            ->whereNotNull('items_summary')
-            ->where('items_summary', '!=', '')
-            ->get();
+        $cacheKey = 'shop_chatbot_bestsellers_' . ($onlyKurma ? 'kurma_' : 'all_') . $limit;
+
+        return \Illuminate\Support\Facades\Cache::store('file')->remember($cacheKey, 21600, function () use ($limit, $onlyKurma) {
+            // 1. Ambil maksimal 250 transaksi terbaru (mencegah OOM pada tabel transaksi besar)
+            $transactions = Transaction::select('items_summary')
+                ->whereNotNull('items_summary')
+                ->where('items_summary', '!=', '')
+                ->latest('id')
+                ->limit(250)
+                ->get();
 
         $nameCounts = [];
         $excludeWords = ['peci', 'tasbih', 'teko', 'dus', 'paket berkah', 'paper bag', 'nampan', 'piring', 'botol', 'plastik'];
@@ -570,6 +575,7 @@ class ChatbotController extends Controller
         }
 
         return $matchedProducts;
+        });
     }
 
     /**
@@ -641,8 +647,7 @@ class ChatbotController extends Controller
                 'price_unit'=> $unitLabel,
                 'image_url'=> $imageUrl,
                 'detail_url'=> route('shop.product.show', $p->id),
-                'stock'=> $p->stock,
-                'stock_status'=> ($p->stock > 0) ? 'Tersedia': 'Habis',
+                'stock_status'=> 'Tersedia',
             ];
         }
 

@@ -40,15 +40,9 @@ class AppServiceProvider extends ServiceProvider
             @mkdir($dompdfFontDir, 0775, true);
         }
 
-        // Share shop settings globally to all views if table exists (cached to prevent information_schema queries on every request)
+        // Share shop settings globally to all views using in-memory + File Cache (0 DB queries on hit)
         try {
-            $settings = \Illuminate\Support\Facades\Cache::remember('shop_settings_global', 3600, function () {
-                if (\Illuminate\Support\Facades\Schema::hasTable('settings')) {
-                    return \App\Models\Setting::pluck('value', 'key')->all();
-                }
-                return [];
-            });
-            \Illuminate\Support\Facades\View::share('shop_settings', $settings);
+            \Illuminate\Support\Facades\View::share('shop_settings', \App\Models\Setting::allMap());
         } catch (\Throwable $e) {
             // Prevent artisan commands from crashing when DB is uninitialized or unreachable
         }

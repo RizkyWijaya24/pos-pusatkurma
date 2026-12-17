@@ -11,8 +11,8 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         then: function () {
-            // Halaman shop diaktifkan kembali
-            \Illuminate\Support\Facades\Route::middleware('web')
+            // Halaman shop diaktifkan kembali dengan perisai anti-bot & stateless session
+            \Illuminate\Support\Facades\Route::middleware([\App\Http\Middleware\ProtectPublicShop::class, 'web'])
                 ->group(base_path('routes/shop.php'));
         },
     )
@@ -20,6 +20,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
             'shop.enabled' => \App\Http\Middleware\EnsureShopIsEnabled::class,
+            'shop.protect' => \App\Http\Middleware\ProtectPublicShop::class,
+        ]);
+
+        // Chatbot publik berjalan stateless tanpa bergantung pada session DB
+        $middleware->validateCsrfTokens(except: [
+            'shop/chatbot/query',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -14,7 +14,11 @@ class PosCache
      */
     public static function productsVersion(): string
     {
-        return (string) Cache::rememberForever(self::PRODUCTS_VERSION_KEY, fn () => '1');
+        try {
+            return (string) Cache::store('file')->rememberForever(self::PRODUCTS_VERSION_KEY, fn () => '1');
+        } catch (\Throwable) {
+            return '1';
+        }
     }
 
     /**
@@ -25,9 +29,10 @@ class PosCache
     {
         $callback = static function (): void {
             $nowToken = (int) round(microtime(true) * 10000);
-            $currentToken = (int) Cache::get(self::PRODUCTS_VERSION_KEY, 0);
+            $currentToken = (int) Cache::store('file')->get(self::PRODUCTS_VERSION_KEY, 0);
             $nextVersion = (string) ($nowToken > $currentToken ? $nowToken : ($currentToken + 1));
 
+            Cache::store('file')->forever(self::PRODUCTS_VERSION_KEY, $nextVersion);
             Cache::forever(self::PRODUCTS_VERSION_KEY, $nextVersion);
             Cache::forget('categories_for_kasir');
             Cache::forget('categories_sorted_name');

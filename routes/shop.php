@@ -17,11 +17,13 @@ Route::middleware('shop.enabled')->prefix('shop')->name('shop.')->group(function
     // Halaman checkout formulir alamat pengiriman
     Route::get('/checkout', [CatalogController::class, 'checkout'])->name('checkout');
 
-    // Proses penyimpanan order dan buat sesi pembayaran iPaymu
-    // Throttled: max 10 requests per minute per IP to prevent checkout spam/DoS
-    Route::post('/checkout', [CatalogController::class, 'storeOrder'])
-        ->middleware('throttle:10,1')
-        ->name('checkout.store');
+    // Endpoint legacy checkout/ongkir/kupon/referral dinonaktifkan karena alur pindah ke WhatsApp (0 beban DB/API)
+    $legacyClosed = static fn () => response()->json([
+        'success' => false,
+        'message' => 'Silakan lanjutkan pemesanan dan cek ongkir langsung melalui WhatsApp admin.',
+    ], 410);
+
+    Route::post('/checkout', $legacyClosed)->name('checkout.store');
 
     // Halaman status pembayaran / sukses order
     Route::get('/order/success/{order}', [CatalogController::class, 'orderSuccess'])->name('order.success');
@@ -34,9 +36,9 @@ Route::middleware('shop.enabled')->prefix('shop')->name('shop.')->group(function
     Route::get('/product/{product}/reviews', [\App\Http\Controllers\Shop\ReviewController::class, 'index'])->name('product.reviews');
     Route::post('/review', [\App\Http\Controllers\Shop\ReviewController::class, 'store'])->name('review.store')->middleware('throttle:5,1');
 
-    // ── Kupon & Referral (AJAX) ─────────────────────────────────
-    Route::post('/coupon/apply',   [\App\Http\Controllers\Shop\CouponController::class, 'apply'])->name('coupon.apply')->middleware('throttle:10,1');
-    Route::post('/referral/apply', [\App\Http\Controllers\Shop\ReferralController::class, 'apply'])->name('referral.apply')->middleware('throttle:10,1');
+    // ── Kupon & Referral (Legacy Closed) ─────────────────────────
+    Route::post('/coupon/apply', $legacyClosed)->name('coupon.apply');
+    Route::post('/referral/apply', $legacyClosed)->name('referral.apply');
 
     // ── Hampers Builder ─────────────────────────────────────────
     Route::get('/hampers', [CatalogController::class, 'hampers'])->name('hampers');
@@ -48,16 +50,9 @@ Route::middleware('shop.enabled')->prefix('shop')->name('shop.')->group(function
     Route::view('/about',   'shop.about')->name('about');
 
 
-    // ── AJAX: Shipping / Ongkir ──────────────────────────────────────
-    // Autocomplete kota tujuan (60 hit/menit per IP)
-    Route::get('/shipping/cities', [ShippingController::class, 'cities'])
-        ->middleware('throttle:60,1')
-        ->name('shipping.cities');
-
-    // Kalkulasi ongkir (30 hit/menit per IP)
-    Route::post('/shipping/cost', [ShippingController::class, 'cost'])
-        ->middleware('throttle:30,1')
-        ->name('shipping.cost');
+    // ── AJAX: Shipping / Ongkir (Legacy Closed) ──────────────────
+    Route::get('/shipping/cities', $legacyClosed)->name('shipping.cities');
+    Route::post('/shipping/cost', $legacyClosed)->name('shipping.cost');
 
     // ── AJAX: Chatbot / Asisten Rekomendasi ──────────────────────────
     Route::post('/chatbot/query', [\App\Http\Controllers\Shop\ChatbotController::class, 'query'])
