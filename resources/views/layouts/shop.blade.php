@@ -461,8 +461,17 @@
         }
         @media (max-width: 640px) {
             .cart-panel {
+                top: auto;
+                left: 0;
+                right: 0;
+                bottom: 0;
                 width: 100vw;
-                border-radius: 0;
+                max-height: 75vh;
+                border-radius: 20px 20px 0 0;
+                transform: translateY(100%);
+            }
+            .cart-panel.active {
+                transform: translateY(0);
             }
         }
         .cart-panel.active {
@@ -935,7 +944,22 @@
                             qty: qty
                         });
                     }
-                    this.isOpen = true;
+                    if (window.innerWidth > 640) {
+                        this.isOpen = true;
+                    } else {
+                        this.showCartToast(product.name);
+                    }
+                },
+
+                showCartToast(name) {
+                    const existing = document.getElementById('pk-cart-toast');
+                    if (existing) existing.remove();
+                    const t = document.createElement('div');
+                    t.id = 'pk-cart-toast';
+                    t.style.cssText = 'position:fixed;bottom:18px;left:14px;right:14px;z-index:2500;background:#022c22;color:#fff;padding:12px 14px;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 10px 28px rgba(2,44,34,.35);font-size:13px;';
+                    t.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><strong>+ Keranjang:</strong> ${name}</span><button type="button" onclick="window.openCart();this.parentElement.remove();" style="background:#d97706;color:#fff;border:none;padding:6px 12px;border-radius:99px;font-size:12px;font-weight:700;flex-shrink:0;">Lihat (${this.totalItems})</button>`;
+                    document.body.appendChild(t);
+                    setTimeout(() => { if (t.parentElement) t.remove(); }, 3200);
                 },
 
                 updateQty(productId, newQty) {
