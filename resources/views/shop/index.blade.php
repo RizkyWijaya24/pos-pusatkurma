@@ -470,6 +470,59 @@
         gap: 18px;
     }
 
+    /* Horizontal Slider for Featured Products */
+    .featured-slider-track {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: calc((100% - 54px) / 4);
+        gap: 18px;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        scroll-behavior: smooth;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding: 4px 2px 10px;
+    }
+    .featured-slider-track::-webkit-scrollbar { display: none; }
+    .featured-slider-track > .catalog-card {
+        scroll-snap-align: start;
+    }
+    .featured-nav-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .featured-nav-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 99px;
+        border: 1px solid var(--cat-border);
+        background: #fff;
+        color: var(--cat-emerald-900);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        transition: var(--transition);
+    }
+    .featured-nav-btn:hover {
+        background: var(--cat-emerald-800);
+        border-color: var(--cat-emerald-800);
+        color: #fff;
+    }
+    @media (max-width: 1120px) {
+        .featured-slider-track {
+            grid-auto-columns: calc((100% - 32px) / 3);
+            gap: 16px;
+        }
+    }
+    @media (max-width: 640px) {
+        .featured-slider-track {
+            grid-auto-columns: 62%;
+            gap: 10px;
+        }
+    }
+
     /* ─── 5. Product Card Design ─── */
     .catalog-card {
         background: var(--cat-card);
@@ -1184,8 +1237,22 @@
                     <h2 class="catalog-section-title">Pilihan Kurma Unggulan</h2>
                     <p class="catalog-section-meta">Rekomendasi terlaris dengan status ketersediaan gabungan semua cabang.</p>
                 </div>
+                <div class="featured-nav-group">
+                    <button type="button"
+                            class="featured-nav-btn"
+                            onclick="document.getElementById('featured-slider-track')?.scrollBy({ left: -340, behavior: 'smooth' })"
+                            aria-label="Geser produk unggulan ke kiri">
+                        <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+                    </button>
+                    <button type="button"
+                            class="featured-nav-btn"
+                            onclick="document.getElementById('featured-slider-track')?.scrollBy({ left: 340, behavior: 'smooth' })"
+                            aria-label="Geser produk unggulan ke kanan">
+                        <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+                    </button>
+                </div>
             </div>
-            <div class="catalog-grid">
+            <div class="featured-slider-track" id="featured-slider-track">
                 @foreach($featuredProducts as $product)
                     @include('shop.partials.product_card', ['product' => $product, 'isFeatured' => true])
                 @endforeach
