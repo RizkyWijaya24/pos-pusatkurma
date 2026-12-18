@@ -465,6 +465,7 @@ class CatalogController extends Controller
                 'order_code' => 'PK-ORD-' . now()->format('Ymd') . '-' . strtoupper(\Illuminate\Support\Str::random(4)),
                 'customer_name' => trim($validated['name']),
                 'customer_phone' => trim($validated['phone']),
+                'customer_email' => '-',
                 'shipping_address' => $shippingAddress,
                 'shipping_notes' => trim((string) ($validated['notes'] ?? '')),
                 'destination_city_name' => $validated['method'] === 'pickup' ? $branchLabel : ($validated['city'] ?? null),
