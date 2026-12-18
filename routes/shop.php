@@ -23,7 +23,8 @@ Route::middleware('shop.enabled')->prefix('shop')->name('shop.')->group(function
         'message' => 'Silakan lanjutkan pemesanan dan cek ongkir langsung melalui WhatsApp admin.',
     ], 410);
 
-    Route::post('/checkout', $legacyClosed)->name('checkout.store');
+    // Simpan pesanan WhatsApp ke tabel orders (ringan, tanpa payment gateway)
+    Route::post('/checkout', [CatalogController::class, 'storeWhatsappOrder'])->name('checkout.store');
 
     // Halaman status pembayaran / sukses order
     Route::get('/order/success/{order}', [CatalogController::class, 'orderSuccess'])->name('order.success');

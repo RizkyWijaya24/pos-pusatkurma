@@ -150,6 +150,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/orders/{order}', [\App\Http\Controllers\OrderController::class, 'show'])->name('orders.show');
         Route::post('/orders/{order}/status', [\App\Http\Controllers\OrderController::class, 'updateStatus'])->name('orders.update-status');
         Route::get('/orders/{order}/check-payment', [\App\Http\Controllers\OrderController::class, 'checkPayment'])->name('orders.check-payment');
+        Route::get('/orders/{order}/receipt-pdf', [\App\Http\Controllers\OrderController::class, 'receiptPdf'])->name('orders.receipt-pdf');
         Route::delete('/orders/{order}', [\App\Http\Controllers\OrderController::class, 'destroy'])->name('orders.destroy');
 
         // ── Banner Promo ──────────────────────────────────────────

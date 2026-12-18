@@ -396,6 +396,103 @@ class CatalogController extends Controller
     }
 
     /**
+     * POST /shop/checkout — Simpan pesanan WhatsApp secara ringan ke tabel orders (tanpa payment gateway)
+     */
+    public function storeWhatsappOrder(Request $request)
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|min:3|max:120',
+            'phone' => 'required|string|min:9|max:25',
+            'method' => 'required|in:pickup,delivery',
+            'branch' => 'nullable|string|max:50',
+            'address' => 'nullable|string|max:500',
+            'district' => 'nullable|string|max:100',
+            'city' => 'nullable|string|max:100',
+            'notes' => 'nullable|string|max:500',
+            'items' => 'required|array|min:1|max:50',
+            'items.*.id' => 'required|integer',
+            'items.*.qty' => 'required|numeric|min:1|max:100000',
+        ]);
+
+        $productIds = collect($validated['items'])->pluck('id')->unique()->values()->all();
+        $products = Product::whereIn('id', $productIds)
+            ->where('is_active', true)
+            ->where('is_active_in_shop', true)
+            ->get()
+            ->keyBy('id');
+
+        if ($products->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Produk tidak ditemukan atau tidak tersedia.',
+            ], 422);
+        }
+
+        $branches = $this->resolvePublicBranches();
+        $branchLabel = $branches[$validated['branch'] ?? '']['label'] ?? 'Semua Cabang';
+
+        $order = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $products, $branchLabel) {
+            $subtotal = 0;
+            $orderItemsData = [];
+
+            foreach ($validated['items'] as $row) {
+                $product = $products->get((int) $row['id']);
+                if (!$product) {
+                    continue;
+                }
+                $qty = (float) $row['qty'];
+                $unitPrice = $product->getPriceForQuantity($qty);
+                $lineTotal = (int) round($unitPrice * $qty);
+                $subtotal += $lineTotal;
+
+                $orderItemsData[] = [
+                    'product_id' => $product->id,
+                    'qty' => $qty,
+                    'price' => $unitPrice,
+                    'subtotal' => $lineTotal,
+                ];
+            }
+
+            if (empty($orderItemsData)) {
+                throw new \RuntimeException('Tidak ada item valid.');
+            }
+
+            $shippingAddress = $validated['method'] === 'pickup'
+                ? "Ambil di Toko ({$branchLabel})"
+                : trim(($validated['address'] ?? '') . ', Kec. ' . ($validated['district'] ?? '') . ', ' . ($validated['city'] ?? ''));
+
+            $order = \App\Models\Order::create([
+                'order_code' => 'PK-ORD-' . now()->format('Ymd') . '-' . strtoupper(\Illuminate\Support\Str::random(4)),
+                'customer_name' => trim($validated['name']),
+                'customer_phone' => trim($validated['phone']),
+                'shipping_address' => $shippingAddress,
+                'shipping_notes' => trim((string) ($validated['notes'] ?? '')),
+                'destination_city_name' => $validated['method'] === 'pickup' ? $branchLabel : ($validated['city'] ?? null),
+                'shipping_courier' => $validated['method'] === 'pickup' ? 'pickup' : 'whatsapp',
+                'shipping_service_name' => $validated['method'] === 'pickup' ? "Ambil di {$branchLabel}" : 'Cek Ongkir via WhatsApp',
+                'shipping_cost' => 0,
+                'subtotal_amount' => $subtotal,
+                'payment_fee' => 0,
+                'payment_channel' => 'whatsapp',
+                'total_amount' => $subtotal,
+                'payment_status' => 'pending',
+                'status' => 'pending',
+            ]);
+
+            foreach ($orderItemsData as $itemData) {
+                $order->orderItems()->create($itemData);
+            }
+
+            return $order;
+        });
+
+        return response()->json([
+            'success' => true,
+            'order_code' => $order->order_code,
+        ]);
+    }
+
+    /**
      * GET /shop/hampers — Halaman Hampers Builder
      */
     public function hampers()

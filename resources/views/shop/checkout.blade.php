@@ -210,6 +210,7 @@ document.addEventListener('alpine:init', () => {
         return {
             branchList,
             errors: {},
+            isSubmitting: false,
             get items() { return window.__cartStore ? window.__cartStore.items : []; },
             get subtotal() { return window.__cartStore ? window.__cartStore.subtotal : 0; },
             getItemPrice(item) { return window.__cartStore.getItemPrice(item); },
@@ -260,9 +261,11 @@ document.addEventListener('alpine:init', () => {
                 return Object.keys(e).length === 0;
             },
 
-            buildMessage() {
+            buildMessage(orderCode = null) {
                 const f = this.form;
-                const lines = ['Halo Admin Pusat Kurma, saya ingin memesan:', '', '*DAFTAR BARANG*'];
+                const lines = ['Halo Admin Pusat Kurma, saya ingin memesan:'];
+                if (orderCode) lines.push(`*Kode Pesanan: ${orderCode}*`);
+                lines.push('', '*DAFTAR BARANG*');
                 this.items.forEach((item, i) => {
                     const price = this.getItemPrice(item);
                     lines.push(`${i + 1}. ${item.name}`);
@@ -290,12 +293,43 @@ document.addEventListener('alpine:init', () => {
                 return lines.join('\n');
             },
 
-            submitWhatsApp() {
-                if (this.items.length === 0 || !this.validate()) {
+            async submitWhatsApp() {
+                if (this.isSubmitting || this.items.length === 0 || !this.validate()) {
                     this.$nextTick(() => document.querySelector('.co-input.err, .co-textarea.err')?.focus());
                     return;
                 }
-                const url = `https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent(this.buildMessage())}`;
+                this.isSubmitting = true;
+                let orderCode = null;
+
+                try {
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), 5000);
+                    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                    const res = await fetch('{{ route("shop.checkout.store") }}', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': csrf,
+                        },
+                        body: JSON.stringify({
+                            ...this.form,
+                            items: this.items.map(i => ({ id: i.id, qty: i.qty })),
+                        }),
+                        signal: controller.signal,
+                    });
+                    clearTimeout(timer);
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data.success && data.order_code) orderCode = data.order_code;
+                    }
+                } catch (e) {
+                    // Tetap lanjutkan ke WhatsApp meskipun simpan DB timeout/gagal
+                } finally {
+                    this.isSubmitting = false;
+                }
+
+                const url = `https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent(this.buildMessage(orderCode))}`;
                 window.location.href = url;
             },
         };

@@ -218,4 +218,18 @@ class OrderController extends Controller
             'message'        => 'Status pembayaran masih menunggu atau tidak dapat dikonfirmasi.',
         ]);
     }
+
+    /**
+     * Cetak Resi Pesanan Online PDF ukuran A4 (alamat + daftar pesanan).
+     */
+    public function receiptPdf(Order $order)
+    {
+        $order->load(['orderItems.product']);
+        $profile = \App\Models\Setting::shopProfile();
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.orders.receipt_pdf', compact('order', 'profile'))
+            ->setPaper('a4', 'portrait');
+
+        return $pdf->stream('Resi-' . $order->order_code . '.pdf');
+    }
 }
