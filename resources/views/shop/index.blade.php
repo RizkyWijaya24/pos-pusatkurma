@@ -173,11 +173,9 @@
         position: sticky;
         top: 60px;
         z-index: 500;
-        background: rgba(255, 255, 255, 0.96);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
+        background: rgba(255, 255, 255, 0.98);
         border-bottom: 1px solid var(--cat-border);
-        box-shadow: 0 4px 18px rgba(2, 44, 34, 0.06);
+        box-shadow: 0 4px 14px rgba(2, 44, 34, 0.05);
     }
     .catalog-controls-inner {
         max-width: 1280px;
@@ -533,6 +531,8 @@
         flex-direction: column;
         transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
         min-width: 0;
+        content-visibility: auto;
+        contain-intrinsic-size: 360px;
     }
     .catalog-card:hover {
         transform: translateY(-3px);
@@ -630,13 +630,12 @@
         height: 34px;
         border-radius: 10px;
         border: 1px solid rgba(2, 44, 34, 0.12);
-        background: rgba(255, 255, 255, 0.92);
+        background: rgba(255, 255, 255, 0.96);
         color: var(--cat-muted);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         font-size: 13px;
-        backdrop-filter: blur(6px);
         transition: var(--transition);
     }
     .catalog-icon-btn:hover {
@@ -658,8 +657,7 @@
         border-radius: 99px;
         font-size: 11.5px;
         font-weight: 700;
-        backdrop-filter: blur(8px);
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
     }
     .catalog-stock-dot {
         width: 7px;
