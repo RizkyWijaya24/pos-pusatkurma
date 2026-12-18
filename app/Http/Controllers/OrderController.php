@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Models\StockLocation;
+use App\Models\Transaction;
 use App\Services\DokuService;
+use App\Services\StockService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -41,7 +44,9 @@ class OrderController extends Controller
             'failed'  => Order::where('payment_status', 'failed')->count(),
         ];
 
-        return view('admin.orders.index', compact('orders', 'counts', 'status', 'search'));
+        $locations = StockLocation::active()->orderBy('name')->get(['id', 'name', 'type']);
+
+        return view('admin.orders.index', compact('orders', 'counts', 'status', 'search', 'locations'));
     }
 
     /**
@@ -51,7 +56,8 @@ class OrderController extends Controller
     public function show(Order $order)
     {
         $order->load('orderItems.product');
-        return view('admin.orders.show', compact('order'));
+        $locations = StockLocation::active()->orderBy('name')->get(['id', 'name', 'type']);
+        return view('admin.orders.show', compact('order', 'locations'));
     }
 
     /**
@@ -61,12 +67,15 @@ class OrderController extends Controller
     public function updateStatus(Request $request, Order $order)
     {
         $request->validate([
-            'status'         => 'nullable|in:pending,paid,processing,shipped,completed,cancelled,failed',
-            'payment_status' => 'nullable|in:pending,paid,failed',
+            'status'            => 'nullable|in:pending,paid,processing,shipped,completed,cancelled,failed',
+            'payment_status'    => 'nullable|in:pending,paid,failed',
+            'stock_location_id' => 'nullable|integer|exists:stock_locations,id',
+            'deduct_stock'      => 'nullable|boolean',
         ]);
 
         $newStatus        = $request->status;
         $newPaymentStatus = $request->payment_status;
+        $wasPaid          = $order->payment_status === 'paid';
 
         $updates = [];
 
@@ -88,10 +97,30 @@ class OrderController extends Controller
         }
 
         try {
-            $freshOrder = \Illuminate\Support\Facades\DB::transaction(function () use ($order, $updates) {
+            $freshOrder = \Illuminate\Support\Facades\DB::transaction(function () use ($order, $updates, $wasPaid, $request) {
                 $locked = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
                 $locked->update($updates);
-                return $locked->fresh();
+                $fresh = $locked->fresh();
+
+                $stockService = app(StockService::class);
+                $isNowPaid = $fresh->payment_status === 'paid';
+
+                if ($isNowPaid && !$wasPaid) {
+                    $locationId = $request->filled('stock_location_id') ? (int) $request->stock_location_id : null;
+                    $deductStock = $request->has('deduct_stock') ? (bool) $request->boolean('deduct_stock') : ($locationId !== null);
+                    $stockService->deductOrderStock($fresh, $locationId, $deductStock);
+                } elseif (!$isNowPaid && $wasPaid) {
+                    $stockService->restoreOrderStock(
+                        $fresh,
+                        "Pengembalian stok: Pesanan Online #{$fresh->order_code} dibatalkan / dikembalikan ke pending"
+                    );
+                    $trx = Transaction::where('transaction_code', 'TRX-ONL-' . $fresh->order_code)->first();
+                    if ($trx && $trx->payment_status !== 'cancelled') {
+                        $trx->update(['payment_status' => 'cancelled']);
+                    }
+                }
+
+                return $fresh;
             });
         } catch (\Throwable $e) {
             Log::error("Order #{$order->order_code} updateStatus failed: " . $e->getMessage());
@@ -217,6 +246,101 @@ class OrderController extends Controller
             'doku_status'    => $dokuStatus,
             'message'        => 'Status pembayaran masih menunggu atau tidak dapat dikonfirmasi.',
         ]);
+    }
+
+    /**
+     * Form input pesanan online baru oleh Admin.
+     */
+    public function create()
+    {
+        $products = \App\Models\Product::where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'sku', 'name', 'selling_price', 'price_unit', 'price_tiers']);
+        $locations = StockLocation::active()->orderBy('name')->get(['id', 'name', 'type']);
+
+        return view('admin.orders.create', compact('products', 'locations'));
+    }
+
+    /**
+     * Simpan pesanan online baru yang diinput Admin.
+     */
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'customer_name' => 'required|string|min:2|max:120',
+            'customer_phone' => 'required|string|min:8|max:25',
+            'shipping_address' => 'required|string|min:5|max:500',
+            'destination_city_name' => 'nullable|string|max:100',
+            'shipping_cost' => 'nullable|integer|min:0|max:10000000',
+            'shipping_notes' => 'nullable|string|max:500',
+            'payment_status' => 'required|in:pending,paid',
+            'stock_location_id' => 'nullable|integer|exists:stock_locations,id',
+            'items' => 'required|array|min:1|max:50',
+            'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.qty' => 'required|numeric|min:1|max:100000',
+        ]);
+
+        $productIds = collect($validated['items'])->pluck('product_id')->unique()->values()->all();
+        $products = \App\Models\Product::whereIn('id', $productIds)->get()->keyBy('id');
+
+        $order = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $products) {
+            $subtotal = 0;
+            $orderItemsData = [];
+
+            foreach ($validated['items'] as $row) {
+                $product = $products->get((int) $row['product_id']);
+                if (!$product) {
+                    continue;
+                }
+                $qty = (float) $row['qty'];
+                $unitPrice = $product->getPriceForQuantity($qty);
+                $lineTotal = (int) round($unitPrice * $qty);
+                $subtotal += $lineTotal;
+
+                $orderItemsData[] = [
+                    'product_id' => $product->id,
+                    'qty' => $qty,
+                    'price' => $unitPrice,
+                    'subtotal' => $lineTotal,
+                ];
+            }
+
+            $shippingCost = (int) ($validated['shipping_cost'] ?? 0);
+            $paymentStatus = $validated['payment_status'];
+
+            $order = Order::create([
+                'order_code' => 'PK-ORD-' . now()->format('Ymd') . '-' . strtoupper(\Illuminate\Support\Str::random(4)),
+                'customer_name' => trim($validated['customer_name']),
+                'customer_phone' => trim($validated['phone'] ?? $validated['customer_phone']),
+                'customer_email' => '-',
+                'shipping_address' => trim($validated['shipping_address']),
+                'shipping_notes' => trim((string) ($validated['shipping_notes'] ?? '')),
+                'destination_city_name' => trim((string) ($validated['destination_city_name'] ?? '')) ?: null,
+                'shipping_courier' => 'admin',
+                'shipping_service_name' => 'Input Manual Admin',
+                'shipping_cost' => $shippingCost,
+                'subtotal_amount' => $subtotal,
+                'payment_fee' => 0,
+                'payment_channel' => 'admin',
+                'total_amount' => $subtotal + $shippingCost,
+                'payment_status' => $paymentStatus,
+                'status' => $paymentStatus === 'paid' ? 'paid' : 'pending',
+            ]);
+
+            foreach ($orderItemsData as $itemData) {
+                $order->orderItems()->create($itemData);
+            }
+
+            if ($paymentStatus === 'paid') {
+                $locationId = !empty($validated['stock_location_id']) ? (int) $validated['stock_location_id'] : null;
+                app(StockService::class)->deductOrderStock($order, $locationId, $locationId !== null);
+            }
+
+            return $order;
+        });
+
+        return redirect()->route('admin.orders.show', $order)
+            ->with('success', 'Pesanan online ' . $order->order_code . ' berhasil ditambahkan.');
     }
 
     /**

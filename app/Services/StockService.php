@@ -422,59 +422,104 @@ class StockService
     }
 
     /**
-     * Kurangi stok saat pesanan online berhasil dibayar (LUNAS).
+     * Kurangi stok & catat omset ke tabel transactions saat pesanan online LUNAS.
      *
-     * @param Order $order
+     * @param Order    $order
+     * @param int|null $locationId Lokasi cabang pilihan admin (null = skip potong stok, hanya jika explicit)
+     * @param bool     $deductStock Apakah stok ikut dipotong
      */
-    public function deductOrderStock(Order $order): void
+    public function deductOrderStock(Order $order, ?int $locationId = null, bool $deductStock = true): void
     {
-        DB::transaction(function () use ($order) {
-            // Cari "Cabang Rumah" sebagai lokasi pemotongan stok utama untuk pesanan online
-            $onlineLocation = StockLocation::where('name', 'Cabang Rumah')
-                ->where('is_active', true)
-                ->first();
+        DB::transaction(function () use ($order, $locationId, $deductStock) {
+            $onlineLocation = null;
+            if ($locationId) {
+                $onlineLocation = StockLocation::where('id', $locationId)
+                    ->where('is_active', true)
+                    ->first();
+            }
 
             if (!$onlineLocation) {
-                // Fallback ke lokasi gudang atau lokasi aktif pertama
-                $onlineLocation = StockLocation::gudang()->first() 
-                    ?? StockLocation::active()->first() 
+                $onlineLocation = StockLocation::where('name', 'Cabang Rumah')
+                    ->where('is_active', true)
+                    ->first()
+                    ?? StockLocation::gudang()->first()
+                    ?? StockLocation::active()->first()
                     ?? StockLocation::first();
             }
 
-            if ($onlineLocation) {
-                $order->loadMissing('orderItems.product');
+            $order->loadMissing('orderItems.product');
+
+            // Cek apakah stok untuk order ini sedang dalam kondisi terpotong (sale > return)
+            $saleCount = StockAdjustmentLog::where('reference_type', Order::class)
+                ->where('reference_id', $order->id)
+                ->where('type', 'sale')
+                ->count();
+            $returnCount = StockAdjustmentLog::where('reference_type', Order::class)
+                ->where('reference_id', $order->id)
+                ->where('type', 'return')
+                ->count();
+            $isCurrentlyDeducted = $saleCount > $returnCount;
+
+            if ($deductStock && $onlineLocation && !$isCurrentlyDeducted) {
                 foreach ($order->orderItems as $item) {
+                    if (!$item->product) {
+                        continue;
+                    }
                     $this->deductSingleProductOrderStock(
                         $item->product,
                         $onlineLocation,
-                        (float)$item->qty,
+                        (float) $item->qty,
                         $order
                     );
                 }
+            }
 
-                // Catat transaksi penjualan online ke tabel transactions untuk riwayat penjualan
-                $trxCode = 'TRX-ONL-' . $order->order_code;
-                if (!Transaction::where('transaction_code', $trxCode)->exists()) {
-                    $itemsSummary = $order->orderItems->map(function ($item) {
-                        return $item->product->name . ' (' . $item->qty . ' ' . $item->product->price_unit . ' x ' . (int)$item->price . ')';
-                    })->join(', ');
+            // Integrasikan omset ke tabel transactions
+            $trxCode = 'TRX-ONL-' . $order->order_code;
+            $existingTrx = Transaction::where('transaction_code', $trxCode)->first();
+            $branchName = $onlineLocation?->name ?? 'Online Shop';
 
-                    $totalCost = $order->orderItems->sum(function ($item) {
-                        return round(($item->product->cost_price ?? 0) * (float)$item->qty);
-                    });
-
-                    Transaction::create([
-                        'cashier_id'       => auth()->id() ?? User::where('role', 'admin')->first()?->id ?? User::first()?->id,
-                        'transaction_code' => $trxCode,
-                        'items_summary'    => $itemsSummary,
-                        'total_price'      => (int) $order->subtotal_amount,
-                        'discount'         => 0,
-                        'total_cost'       => (int) $totalCost,
-                        'payment_method'   => 'DOKU', // default untuk pembayaran online
-                        'branch'           => 'Cabang Rumah',
+            if ($existingTrx) {
+                if ($existingTrx->payment_status === 'cancelled') {
+                    $existingTrx->update([
+                        'payment_status' => 'paid',
+                        'branch' => $branchName,
                     ]);
                 }
+                return;
             }
+
+            $itemsSummary = $order->orderItems->map(function ($item) {
+                $name = $item->product->name ?? ('Produk #' . $item->product_id);
+                $unit = $item->product->price_unit ?? 'pcs';
+                return $name . ' (' . $item->qty . ' ' . $unit . ' x ' . (int) $item->price . ')';
+            })->join(', ');
+
+            $totalCost = $order->orderItems->sum(function ($item) {
+                return round(($item->product->cost_price ?? 0) * (float) $item->qty);
+            });
+
+            $paymentMethod = match ($order->payment_channel) {
+                'whatsapp' => 'WHATSAPP',
+                'admin' => 'ADMIN',
+                default => strtoupper((string) ($order->payment_channel ?: 'ONLINE')),
+            };
+
+            Transaction::create([
+                'cashier_id'       => auth()->id() ?? User::where('role', 'admin')->first()?->id ?? User::first()?->id,
+                'transaction_code' => $trxCode,
+                'transaction_type' => 'online',
+                'customer_name'    => $order->customer_name,
+                'customer_phone'   => $order->customer_phone,
+                'items_summary'    => $itemsSummary,
+                'total_price'      => (int) $order->subtotal_amount,
+                'discount'         => 0,
+                'shipping_cost'    => (int) $order->shipping_cost,
+                'total_cost'       => (int) $totalCost,
+                'payment_method'   => $paymentMethod,
+                'payment_status'   => 'paid',
+                'branch'           => $branchName,
+            ]);
         });
     }
 

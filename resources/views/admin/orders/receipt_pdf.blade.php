@@ -148,9 +148,7 @@
                 @endif
             </td>
             <td class="info-box">
-                <p class="info-title">Informasi Pengiriman &amp; Status</p>
-                <p class="info-text"><strong>Layanan:</strong> {{ $order->shipping_service_name ?: ($order->shipping_courier ?: 'WhatsApp / Konfirmasi Admin') }}</p>
-                <p class="info-text"><strong>Metode:</strong> {{ strtoupper($order->payment_channel ?: 'WHATSAPP') }}</p>
+                <p class="info-title">Status Pesanan</p>
                 <p class="info-text"><strong>Status Bayar:</strong> {{ strtoupper($order->payment_status) }}</p>
                 <p class="info-text"><strong>Status Pesanan:</strong> {{ strtoupper($order->status) }}</p>
             </td>

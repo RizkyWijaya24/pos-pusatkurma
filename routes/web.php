@@ -147,6 +147,8 @@ Route::middleware('auth')->group(function () {
 
         // ── Online Orders Management (Pesanan dari toko online) ──────
         Route::get('/orders', [\App\Http\Controllers\OrderController::class, 'index'])->name('orders.index');
+        Route::get('/orders/create', [\App\Http\Controllers\OrderController::class, 'create'])->name('orders.create');
+        Route::post('/orders', [\App\Http\Controllers\OrderController::class, 'store'])->name('orders.store');
         Route::get('/orders/{order}', [\App\Http\Controllers\OrderController::class, 'show'])->name('orders.show');
         Route::post('/orders/{order}/status', [\App\Http\Controllers\OrderController::class, 'updateStatus'])->name('orders.update-status');
         Route::get('/orders/{order}/check-payment', [\App\Http\Controllers\OrderController::class, 'checkPayment'])->name('orders.check-payment');
