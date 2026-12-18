@@ -550,19 +550,22 @@
 
     .catalog-card-media {
         position: relative;
-        aspect-ratio: 4 / 3;
-        background: #f2f6f3;
+        aspect-ratio: 1 / 1;
+        background: #f7faf8;
         overflow: hidden;
     }
     .catalog-card-img-link {
-        display: block;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         width: 100%;
         height: 100%;
+        padding: 6px;
     }
     .catalog-card-img {
         width: 100%;
         height: 100%;
-        object-fit: cover;
+        object-fit: contain;
         transition: transform 0.35s ease;
     }
     .catalog-card:hover .catalog-card-img {
