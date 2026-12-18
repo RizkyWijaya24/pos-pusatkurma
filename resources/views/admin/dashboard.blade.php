@@ -4360,24 +4360,38 @@
                             <div class="flex flex-col gap-3">
                                 <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Pilih produk yang ingin ditampilkan di bagian produk unggulan:</label>
                                 
-                                <!-- Search Input -->
-                                <div class="relative">
-                                    <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                                        <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                        </svg>
-                                    </span>
-                                    <input type="text" 
-                                           x-model="searchQuery" 
-                                           placeholder="Cari nama produk atau SKU..." 
-                                           class="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 text-xs font-semibold shadow-inner">
+                                <!-- Search Input + Bulk Check -->
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <div class="relative flex-1">
+                                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
+                                            <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                            </svg>
+                                        </span>
+                                        <input type="text" 
+                                               x-model="searchQuery" 
+                                               placeholder="Cari nama produk atau SKU..." 
+                                               class="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 text-xs font-semibold shadow-inner">
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <button type="button"
+                                                @click="$refs.featuredList.querySelectorAll('input[type=checkbox]').forEach(cb => cb.checked = true)"
+                                                class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition whitespace-nowrap">
+                                            Centang Semua
+                                        </button>
+                                        <button type="button"
+                                                @click="$refs.featuredList.querySelectorAll('input[type=checkbox]').forEach(cb => cb.checked = false)"
+                                                class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 text-[11px] font-bold transition whitespace-nowrap">
+                                            Uncentang Semua
+                                        </button>
+                                    </div>
                                 </div>
 
                                 @php
                                     $featuredIds = json_decode($settings['featured_product_ids'] ?? '[]', true) ?: [];
                                 @endphp
                                 <input type="hidden" name="settings[featured_product_ids]" value="[]">
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto p-2 border border-slate-100 rounded-xl bg-slate-50">
+                                <div x-ref="featuredList" class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto p-2 border border-slate-100 rounded-xl bg-slate-50">
                                     @foreach($products as $prod)
                                         <label class="flex items-center gap-2 p-2 hover:bg-white rounded-lg cursor-pointer transition"
                                                x-show="searchQuery === '' || 
@@ -4407,24 +4421,38 @@
                             <div class="flex flex-col gap-3">
                                 <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Pilih produk yang mendapatkan fasilitas bebas ongkos kirim:</label>
                                 
-                                <!-- Search Input -->
-                                <div class="relative">
-                                    <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                                        <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                        </svg>
-                                    </span>
-                                    <input type="text" 
-                                           x-model="searchFreeShippingQuery" 
-                                           placeholder="Cari nama produk atau SKU..." 
-                                           class="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 text-xs font-semibold shadow-inner">
+                                <!-- Search Input + Bulk Check -->
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <div class="relative flex-1">
+                                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
+                                            <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                            </svg>
+                                        </span>
+                                        <input type="text" 
+                                               x-model="searchFreeShippingQuery" 
+                                               placeholder="Cari nama produk atau SKU..." 
+                                               class="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 text-xs font-semibold shadow-inner">
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <button type="button"
+                                                @click="$refs.freeShippingList.querySelectorAll('input[type=checkbox]').forEach(cb => cb.checked = true)"
+                                                class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition whitespace-nowrap">
+                                            Centang Semua
+                                        </button>
+                                        <button type="button"
+                                                @click="$refs.freeShippingList.querySelectorAll('input[type=checkbox]').forEach(cb => cb.checked = false)"
+                                                class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 text-[11px] font-bold transition whitespace-nowrap">
+                                            Uncentang Semua
+                                        </button>
+                                    </div>
                                 </div>
 
                                 @php
                                     $freeShippingIds = json_decode($settings['free_shipping_product_ids'] ?? '[]', true) ?: [];
                                 @endphp
                                 <input type="hidden" name="settings[free_shipping_product_ids]" value="[]">
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto p-2 border border-slate-100 rounded-xl bg-slate-50">
+                                <div x-ref="freeShippingList" class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto p-2 border border-slate-100 rounded-xl bg-slate-50">
                                     @foreach($products as $prod)
                                         <label class="flex items-center gap-2 p-2 hover:bg-white rounded-lg cursor-pointer transition"
                                                x-show="searchFreeShippingQuery === '' || 
@@ -4454,21 +4482,35 @@
                             <div class="flex flex-col gap-3">
                                 <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Pilih produk yang ingin ditampilkan dan dapat dipesan di online shop:</label>
                                 
-                                <!-- Search Input -->
-                                <div class="relative">
-                                    <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                                        <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                        </svg>
-                                    </span>
-                                    <input type="text" 
-                                           x-model="searchVisibilityQuery" 
-                                           placeholder="Cari nama produk atau SKU..." 
-                                           class="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 text-xs font-semibold shadow-inner">
+                                <!-- Search Input + Bulk Check -->
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <div class="relative flex-1">
+                                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
+                                            <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                            </svg>
+                                        </span>
+                                        <input type="text" 
+                                               x-model="searchVisibilityQuery" 
+                                               placeholder="Cari nama produk atau SKU..." 
+                                               class="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 text-xs font-semibold shadow-inner">
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <button type="button"
+                                                @click="$refs.visibilityList.querySelectorAll('input[type=checkbox]').forEach(cb => cb.checked = true)"
+                                                class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition whitespace-nowrap">
+                                            Centang Semua
+                                        </button>
+                                        <button type="button"
+                                                @click="$refs.visibilityList.querySelectorAll('input[type=checkbox]').forEach(cb => cb.checked = false)"
+                                                class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 text-[11px] font-bold transition whitespace-nowrap">
+                                            Uncentang Semua
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <input type="hidden" name="settings[active_product_ids_submitted]" value="1">
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto p-2 border border-slate-100 rounded-xl bg-slate-50">
+                                <div x-ref="visibilityList" class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto p-2 border border-slate-100 rounded-xl bg-slate-50">
                                     @foreach($products as $prod)
                                         <label class="flex items-center gap-2 p-2 hover:bg-white rounded-lg cursor-pointer transition"
                                                x-show="searchVisibilityQuery === '' || 
