@@ -417,7 +417,6 @@ class CatalogController extends Controller
         $productIds = collect($validated['items'])->pluck('id')->unique()->values()->all();
         $products = Product::whereIn('id', $productIds)
             ->where('is_active', true)
-            ->where('is_active_in_shop', true)
             ->get()
             ->keyBy('id');
 
