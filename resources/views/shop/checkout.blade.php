@@ -56,9 +56,12 @@
     .co-empty { text-align: center; padding: 48px 16px; background: #fff; border: 1px solid var(--clr-border); border-radius: 16px; }
     .co-empty i { font-size: 40px; color: var(--clr-primary); opacity: .4; margin-bottom: 12px; }
     .co-empty a { display: inline-block; margin-top: 14px; padding: 11px 22px; border-radius: 12px; background: var(--clr-primary); color: #fff; font-weight: 700; }
+    .co-mobile-submit-wrap { display: none; }
     @media (max-width: 860px) {
         .co-grid { grid-template-columns: 1fr; }
         .co-summary { order: -1; }
+        .co-summary .co-submit-desktop { display: none; }
+        .co-mobile-submit-wrap { display: block; margin-top: 16px; }
     }
     @media (max-width: 480px) { .co-row { grid-template-columns: 1fr; } .co-card { padding: 16px; } }
 </style>
@@ -151,6 +154,14 @@
                     <textarea id="co-notes" class="co-textarea" x-model="form.notes" placeholder="Contoh: kirim sore hari, bungkus rapi untuk hadiah"></textarea>
                 </div>
             </div>
+
+            <div class="co-mobile-submit-wrap">
+                <button type="submit" class="co-submit" id="btn-confirm-whatsapp-mobile">
+                    <i class="fa-brands fa-whatsapp" aria-hidden="true" style="font-size:20px;"></i>
+                    Konfirmasi &amp; Cek Ongkir via WhatsApp
+                </button>
+                <p class="co-note" style="text-align:center;">Anda akan diarahkan ke WhatsApp admin dengan rincian pesanan lengkap.</p>
+            </div>
         </div>
 
         <aside class="co-summary">
@@ -174,11 +185,13 @@
                 </div>
                 <p class="co-note">Belum termasuk ongkir. Admin akan menghitung ongkir dan memastikan ketersediaan stok.</p>
 
-                <button type="submit" class="co-submit" id="btn-confirm-whatsapp">
-                    <i class="fa-brands fa-whatsapp" aria-hidden="true" style="font-size:20px;"></i>
-                    Konfirmasi &amp; Cek Ongkir via WhatsApp
-                </button>
-                <p class="co-note" style="text-align:center;">Anda akan diarahkan ke WhatsApp admin dengan rincian pesanan lengkap.</p>
+                <div class="co-submit-desktop">
+                    <button type="submit" class="co-submit" id="btn-confirm-whatsapp">
+                        <i class="fa-brands fa-whatsapp" aria-hidden="true" style="font-size:20px;"></i>
+                        Konfirmasi &amp; Cek Ongkir via WhatsApp
+                    </button>
+                    <p class="co-note" style="text-align:center;">Anda akan diarahkan ke WhatsApp admin dengan rincian pesanan lengkap.</p>
+                </div>
             </div>
         </aside>
     </form>
