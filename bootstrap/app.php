@@ -23,9 +23,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'shop.protect' => \App\Http\Middleware\ProtectPublicShop::class,
         ]);
 
-        // Chatbot publik berjalan stateless tanpa bergantung pada session DB
+        // Chatbot & checkout WhatsApp publik berjalan stateless tanpa bergantung pada session DB
         $middleware->validateCsrfTokens(except: [
             'shop/chatbot/query',
+            'shop/checkout',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
