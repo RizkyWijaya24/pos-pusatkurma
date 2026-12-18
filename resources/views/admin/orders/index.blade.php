@@ -32,6 +32,7 @@
         selectedOrderId: null,
         selectedOrderCode: '',
         newStatus: '',
+        selectedLocationId: '{{ $locations->first()?->id ?? '' }}',
         loading: false,
 
         openDelete(id, code) {
@@ -68,7 +69,11 @@
             fetch('/admin/orders/' + this.selectedOrderId + '/status', {
                 method: 'POST',
                 headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json', 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: this.newStatus })
+                body: JSON.stringify({
+                    status: this.newStatus,
+                    stock_location_id: this.newStatus === 'paid' && this.selectedLocationId ? parseInt(this.selectedLocationId) : null,
+                    deduct_stock: this.newStatus === 'paid' && this.selectedLocationId !== ''
+                })
             }).then(r => r.json()).then(data => {
                 this.loading = false;
                 this.showStatusModal = false;
@@ -284,6 +289,18 @@
                         <span x-text="newStatus==='paid' ? 'Tandai Pesanan Lunas?' : 'Tandai Pesanan Gagal?'"></span>
                     </h3>
                     <p class="text-sm text-slate-500 mt-1">Pesanan <strong x-text="selectedOrderCode"></strong> akan diperbarui statusnya.</p>
+                </div>
+                <div x-show="newStatus==='paid'" class="mb-4 text-left">
+                    <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Potong Stok Cabang &amp; Catat Omset:
+                    </label>
+                    <select x-model="selectedLocationId"
+                            class="w-full rounded-xl border-slate-200 dark:border-dp-600 dark:bg-dp-700 text-xs font-bold text-slate-700 dark:text-slate-100 py-2.5 px-3">
+                        <option value="">Jangan Potong Stok (Hanya Catat Omset)</option>
+                        @foreach($locations as $loc)
+                            <option value="{{ $loc->id }}">{{ $loc->name }}</option>
+                        @endforeach
+                    </select>
                 </div>
                 <div class="flex gap-3">
                     <button @click="showStatusModal=false" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold rounded-xl transition">Batal</button>

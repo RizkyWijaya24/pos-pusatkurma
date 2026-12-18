@@ -38,16 +38,22 @@
     <div x-data="{
         showStatusModal: false,
         newStatus: '',
+        selectedLocationId: '{{ $locations->first()?->id ?? '' }}',
         loading: false,
         checkingPayment: false,
         openStatus(status) { this.newStatus = status; this.showStatusModal = true; },
         executeStatus() {
             this.loading = true;
             const csrf = document.querySelector('meta[name=csrf-token]').content;
+            const isPaidTransition = ['paid', 'processing', 'shipped', 'completed'].includes(this.newStatus);
             fetch('/admin/orders/{{ $order->id }}/status', {
                 method: 'POST',
                 headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json', 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: this.newStatus })
+                body: JSON.stringify({
+                    status: this.newStatus,
+                    stock_location_id: isPaidTransition && this.selectedLocationId ? parseInt(this.selectedLocationId) : null,
+                    deduct_stock: isPaidTransition && this.selectedLocationId !== ''
+                })
             }).then(r => r.json()).then(data => {
                 this.loading = false;
                 this.showStatusModal = false;
@@ -246,7 +252,7 @@
                     <div class="mb-4">
                         <label class="block text-xs font-bold text-slate-500 mb-1.5">Ubah Status Progress Pesanan:</label>
                         <select
-                            onchange="window.updateOrderStatus(this.value)"
+                            @change="['paid','processing','shipped','completed'].includes($event.target.value) && '{{ $order->payment_status }}' !== 'paid' ? openStatus($event.target.value) : window.updateOrderStatus($event.target.value)"
                             class="w-full bg-slate-50 dark:bg-dp-700 border border-slate-200 dark:border-dp-600 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500">
                             <option value="pending" {{ $order->status === 'pending' ? 'selected' : '' }}> 1. Menunggu Pembayaran</option>
                             <option value="paid" {{ $order->status === 'paid' ? 'selected' : '' }}> 2. Pembayaran Lunas</option>
@@ -359,14 +365,26 @@
                     <h3 class="font-extrabold text-slate-800 dark:text-purple-100 text-base">Ubah Status Pesanan?</h3>
                     <p class="text-sm text-slate-500 mt-1">
                         Status pesanan akan diperbarui menjadi
-                        <strong x-text="newStatus==='paid' ? 'LUNAS' : (newStatus==='failed' ? 'GAGAL' : 'PENDING')"></strong>.
+                        <strong x-text="newStatus==='paid' ? 'LUNAS' : (newStatus==='failed' ? 'GAGAL' : (newStatus==='pending' ? 'PENDING' : newStatus.toUpperCase()))"></strong>.
                     </p>
+                </div>
+                <div x-show="['paid','processing','shipped','completed'].includes(newStatus)" class="mb-4 text-left">
+                    <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Potong Stok Cabang &amp; Catat Omset:
+                    </label>
+                    <select x-model="selectedLocationId"
+                            class="w-full rounded-xl border-slate-200 dark:border-dp-600 dark:bg-dp-700 text-xs font-bold text-slate-700 dark:text-slate-100 py-2.5 px-3">
+                        <option value="">Jangan Potong Stok (Hanya Catat Omset)</option>
+                        @foreach($locations as $loc)
+                            <option value="{{ $loc->id }}">{{ $loc->name }}</option>
+                        @endforeach
+                    </select>
                 </div>
                 <div class="flex gap-3">
                     <button @click="showStatusModal=false" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold rounded-xl transition">Batal</button>
                     <button @click="executeStatus()" :disabled="loading"
                             :class="{
-                                'bg-emerald-600 hover:bg-emerald-700': newStatus==='paid',
+                                'bg-emerald-600 hover:bg-emerald-700': ['paid','processing','shipped','completed'].includes(newStatus),
                                 'bg-rose-600 hover:bg-rose-700': newStatus==='failed',
                                 'bg-amber-500 hover:bg-amber-600': newStatus==='pending'
                             }"

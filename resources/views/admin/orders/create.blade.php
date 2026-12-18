@@ -110,6 +110,7 @@
         ])->values()) }},
         search: '',
         shippingCost: {{ (int) old('shipping_cost', 0) }},
+        paymentStatus: '{{ old('payment_status', 'pending') }}',
         items: [],
         addProduct(p) {
             const existing = this.items.find(i => i.product_id === p.id);
@@ -210,11 +211,23 @@
                         </div>
                         <div>
                             <label class="aoc-label">Status Pembayaran</label>
-                            <select name="payment_status" class="aoc-input">
-                                <option value="pending" {{ old('payment_status') === 'pending' ? 'selected' : '' }}>Pending (Belum Lunas)</option>
-                                <option value="paid" {{ old('payment_status') === 'paid' ? 'selected' : '' }}>Lunas (Paid)</option>
+                            <select name="payment_status" x-model="paymentStatus" class="aoc-input">
+                                <option value="pending">Pending (Belum Lunas)</option>
+                                <option value="paid">Lunas (Paid)</option>
                             </select>
                         </div>
+                    </div>
+
+                    <div class="aoc-field" x-show="paymentStatus === 'paid'" style="display:none;">
+                        <label class="aoc-label">Potong Stok Cabang &amp; Catat Omset</label>
+                        <select name="stock_location_id" class="aoc-input">
+                            <option value="">Jangan Potong Stok (Hanya Catat Omset)</option>
+                            @foreach($locations as $loc)
+                                <option value="{{ $loc->id }}" {{ old('stock_location_id', $locations->first()?->id) == $loc->id ? 'selected' : '' }}>
+                                    {{ $loc->name }}
+                                </option>
+                            @endforeach
+                        </select>
                     </div>
 
                     <div class="aoc-field">
