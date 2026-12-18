@@ -329,7 +329,14 @@ document.addEventListener('alpine:init', () => {
                     this.isSubmitting = false;
                 }
 
-                const url = `https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent(this.buildMessage(orderCode))}`;
+                const waMessage = this.buildMessage(orderCode);
+                if (window.__cartStore && typeof window.__cartStore.clearCart === 'function') {
+                    window.__cartStore.clearCart();
+                }
+                localStorage.removeItem('pk_cart');
+                localStorage.removeItem('pk_cart_saved_at');
+
+                const url = `https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent(waMessage)}`;
                 window.location.href = url;
             },
         };
