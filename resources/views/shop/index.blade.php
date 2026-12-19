@@ -1021,6 +1021,183 @@
             grid-template-columns: 1fr;
         }
     }
+
+    /* ─── 6. Trust Strip, Quick Use-Cases, Panduan Kurma, Cabang & FAQ ─── */
+    .trust-strip {
+        max-width: 1280px;
+        margin: 18px auto 0;
+        padding: 0 16px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+    }
+    .trust-card {
+        background: #ffffff;
+        border: 1px solid var(--cat-border);
+        border-radius: 14px;
+        padding: 13px 14px;
+        display: flex;
+        align-items: flex-start;
+        gap: 11px;
+    }
+    .trust-icon {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: var(--cat-emerald-50);
+        color: var(--cat-emerald-800);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 15px;
+        flex-shrink: 0;
+    }
+    .trust-title { font-size: 13px; font-weight: 700; color: var(--cat-ink); line-height: 1.25; }
+    .trust-desc { font-size: 11.5px; color: var(--cat-muted); margin-top: 2px; line-height: 1.4; }
+
+    .usecase-strip {
+        max-width: 1280px;
+        margin: 14px auto 0;
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    .usecase-strip::-webkit-scrollbar { display: none; }
+    .usecase-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 14px;
+        border-radius: 99px;
+        border: 1px solid rgba(217, 119, 6, 0.35);
+        background: var(--cat-gold-50);
+        color: var(--cat-gold-700);
+        font-size: 12.5px;
+        font-weight: 700;
+        white-space: nowrap;
+        flex-shrink: 0;
+        text-decoration: none;
+        transition: var(--transition);
+    }
+    .usecase-pill:hover {
+        background: var(--cat-gold-600);
+        border-color: var(--cat-gold-600);
+        color: #ffffff;
+    }
+
+    .guide-tabs-bar {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        margin-bottom: 14px;
+    }
+    .guide-tabs-bar::-webkit-scrollbar { display: none; }
+    .guide-tab-btn {
+        padding: 8px 16px;
+        border-radius: 99px;
+        border: 1px solid var(--cat-border);
+        background: #ffffff;
+        color: var(--cat-muted);
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: var(--transition);
+    }
+    .guide-tab-btn.is-active {
+        background: var(--cat-emerald-800);
+        border-color: var(--cat-emerald-800);
+        color: #ffffff;
+    }
+    .guide-panel {
+        background: #ffffff;
+        border: 1px solid var(--cat-border);
+        border-radius: 16px;
+        padding: 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+        flex-wrap: wrap;
+    }
+    .guide-panel h3 {
+        font-family: var(--font-heading);
+        font-size: 20px;
+        color: var(--cat-emerald-950);
+        margin-bottom: 6px;
+    }
+    .guide-panel p {
+        font-size: 13.5px;
+        color: var(--cat-muted);
+        line-height: 1.6;
+        max-width: 680px;
+    }
+
+    .branch-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+    }
+    .branch-card {
+        background: #ffffff;
+        border: 1px solid var(--cat-border);
+        border-radius: 16px;
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .branch-card h3 {
+        font-size: 16px;
+        font-weight: 800;
+        color: var(--cat-emerald-950);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .branch-card p { font-size: 13px; color: var(--cat-muted); line-height: 1.5; }
+
+    .faq-list { display: flex; flex-direction: column; gap: 10px; }
+    .faq-item {
+        background: #ffffff;
+        border: 1px solid var(--cat-border);
+        border-radius: 14px;
+        overflow: hidden;
+    }
+    .faq-trigger {
+        width: 100%;
+        padding: 14px 18px;
+        background: transparent;
+        border: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        text-align: left;
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--cat-ink);
+    }
+    .faq-body {
+        padding: 0 18px 14px;
+        font-size: 13.5px;
+        color: var(--cat-muted);
+        line-height: 1.6;
+    }
+
+    @media (max-width: 900px) {
+        .trust-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+        .trust-strip { gap: 8px; padding: 0 12px; }
+        .trust-card { padding: 10px; gap: 8px; }
+        .trust-icon { width: 30px; height: 30px; font-size: 13px; }
+        .branch-grid { grid-template-columns: 1fr; }
+    }
 </style>
 @endpush
 
@@ -1099,6 +1276,58 @@
             </div>
         </div>
     </section>
+
+    {{-- ══════════════════ TRUST & VALUE STRIP ══════════════════ --}}
+    @php
+        $showTrustStrip = ($shop_settings['shop_show_trust_strip'] ?? '1') !== '0';
+        $defaultTrustItems = [
+            ['icon' => 'fa-solid fa-certificate', 'title' => 'Kurma Segar & Asli', 'desc' => 'Kualitas terjaga dengan penyimpanan dingin.'],
+            ['icon' => 'fa-solid fa-tags', 'title' => 'Harga Ecer & Grosir', 'desc' => 'Tersedia porsi 250g hingga harga dus/partai.'],
+            ['icon' => 'fa-solid fa-store', 'title' => '2 Cabang Cianjur', 'desc' => 'Bisa ambil di Kota Muka atau Ciranjang.'],
+            ['icon' => 'fa-brands fa-whatsapp', 'title' => 'Konfirmasi Cepat WA', 'desc' => 'Admin bantu cek stok & ongkir termurah.'],
+        ];
+        $savedTrustItems = json_decode($shop_settings['shop_trust_items'] ?? '[]', true);
+        $trustItems = is_array($savedTrustItems) && count($savedTrustItems) === 4 ? $savedTrustItems : $defaultTrustItems;
+
+        $showQuickUseCases = ($shop_settings['shop_show_quick_usecases'] ?? '1') !== '0';
+        $defaultUseCases = [
+            ['icon' => 'fa-solid fa-star', 'label' => 'Kurma Sukari Favorit', 'query' => 'sukari'],
+            ['icon' => 'fa-solid fa-heart', 'label' => 'Kurma Ajwa Sunnah', 'query' => 'ajwa'],
+            ['icon' => 'fa-solid fa-droplet', 'label' => 'Madu & Herbal', 'query' => 'madu'],
+        ];
+        $savedUseCases = json_decode($shop_settings['shop_quick_usecases'] ?? '[]', true);
+        $quickUseCases = is_array($savedUseCases) && count($savedUseCases) === 3 ? $savedUseCases : $defaultUseCases;
+    @endphp
+
+    @if($showTrustStrip)
+        <section class="trust-strip" aria-label="Keunggulan Pusat Kurma">
+            @foreach($trustItems as $idx => $tItem)
+                <div class="trust-card">
+                    <div class="trust-icon"><i class="{{ $defaultTrustItems[$idx]['icon'] ?? 'fa-solid fa-check' }}" aria-hidden="true"></i></div>
+                    <div>
+                        <div class="trust-title">{{ $tItem['title'] ?? $defaultTrustItems[$idx]['title'] }}</div>
+                        <div class="trust-desc">{{ $tItem['desc'] ?? $defaultTrustItems[$idx]['desc'] }}</div>
+                    </div>
+                </div>
+            @endforeach
+        </section>
+    @endif
+
+    {{-- ══════════════════ QUICK USE-CASES ══════════════════ --}}
+    @if($showQuickUseCases)
+        <div class="usecase-strip" aria-label="Pintasan kebutuhan belanja">
+            @foreach($quickUseCases as $idx => $uc)
+                @if(!empty($uc['label']))
+                    <button type="button" class="usecase-pill" @click="searchQuery = {{ json_encode($uc['query'] ?? '') }}; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
+                        <i class="{{ $defaultUseCases[$idx]['icon'] ?? 'fa-solid fa-magnifying-glass' }}" aria-hidden="true"></i> {{ $uc['label'] }}
+                    </button>
+                @endif
+            @endforeach
+            <a href="{{ route('shop.hampers') }}" class="usecase-pill">
+                <i class="fa-solid fa-gift" aria-hidden="true"></i> Rangkai Paket Hampers
+            </a>
+        </div>
+    @endif
 
     {{-- ══════════════════ STICKY CONTROL BAR (CABANG + MODE + FILTER + SORT) ══════════════════ --}}
     <section class="catalog-controls-bar" id="shop-control-bar" aria-label="Kontrol cabang, mode layanan, dan filter produk">
@@ -1294,6 +1523,129 @@
             <template x-for="product in filteredProducts" :key="product.id">
                 @include('shop.partials.product_card', ['alpineMode' => true])
             </template>
+        </div>
+    </section>
+
+    {{-- ══════════════════ PANDUAN MEMILIH KURMA ══════════════════ --}}
+    <section class="catalog-section" x-data="{ guideTab: 'sukari' }">
+        <div class="catalog-section-header">
+            <div>
+                <h2 class="catalog-section-title">Panduan Memilih Kurma</h2>
+                <p class="catalog-section-meta">Kenali karakter rasa dan tekstur sebelum memesan.</p>
+            </div>
+        </div>
+        <div class="guide-tabs-bar" role="tablist" aria-label="Jenis kurma populer">
+            <button type="button" class="guide-tab-btn" :class="guideTab === 'sukari' ? 'is-active' : ''" @click="guideTab = 'sukari'">Kurma Sukari</button>
+            <button type="button" class="guide-tab-btn" :class="guideTab === 'ajwa' ? 'is-active' : ''" @click="guideTab = 'ajwa'">Kurma Ajwa</button>
+            <button type="button" class="guide-tab-btn" :class="guideTab === 'medjool' ? 'is-active' : ''" @click="guideTab = 'medjool'">Kurma Medjool</button>
+            <button type="button" class="guide-tab-btn" :class="guideTab === 'tunisia' ? 'is-active' : ''" @click="guideTab = 'tunisia'">Tunisia Tangkai</button>
+        </div>
+
+        <div class="guide-panel" x-show="guideTab === 'sukari'">
+            <div>
+                <h3>Kurma Sukari (Raja Kurma)</h3>
+                <p>Memiliki rasa manis legit alami dengan daging buah yang lembut dan basah. Sangat cocok untuk konsumsi harian keluarga, camilan sehat anak, serta campuran susu atau smoothie.</p>
+            </div>
+            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'sukari'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
+                Cari Kurma Sukari
+            </button>
+        </div>
+        <div class="guide-panel" x-show="guideTab === 'ajwa'" style="display:none;">
+            <div>
+                <h3>Kurma Ajwa (Kurma Nabi)</h3>
+                <p>Kurma khas Madinah berwarna hitam pekat dengan tekstur lebih padat dan rasa manis yang tidak berlebihan. Banyak dipilih untuk konsumsi sunnah, ibu hamil, dan menjaga stamina.</p>
+            </div>
+            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'ajwa'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
+                Cari Kurma Ajwa
+            </button>
+        </div>
+        <div class="guide-panel" x-show="guideTab === 'medjool'" style="display:none;">
+            <div>
+                <h3>Kurma Medjool (Ukuran Jumbo)</h3>
+                <p>Dikenal dengan ukurannya yang besar, daging tebal, dan rasa mirip karamel. Cocok untuk jamuan tamu spesial, hadiah, dan isi paket hampers premium.</p>
+            </div>
+            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'medjool'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
+                Cari Kurma Medjool
+            </button>
+        </div>
+        <div class="guide-panel" x-show="guideTab === 'tunisia'" style="display:none;">
+            <div>
+                <h3>Kurma Tunisia Tangkai</h3>
+                <p>Memiliki tekstur agak renyah (tidak benyek) dengan rasa manis ringan dan masih bertangkai. Favorit untuk oleh-oleh haji/umroh dan suguhan di ruang tamu.</p>
+            </div>
+            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'tunisia'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
+                Cari Kurma Tunisia
+            </button>
+        </div>
+    </section>
+
+    {{-- ══════════════════ LOKASI CABANG ══════════════════ --}}
+    <section class="catalog-section">
+        <div class="catalog-section-header">
+            <div>
+                <h2 class="catalog-section-title">Lokasi Cabang Kami</h2>
+                <p class="catalog-section-meta">Bisa datang langsung ke toko (Takeaway) atau kirim kurir.</p>
+            </div>
+        </div>
+        <div class="branch-grid">
+            <div class="branch-card">
+                <h3><i class="fa-solid fa-location-dot" style="color:var(--cat-emerald-600);" aria-hidden="true"></i> Cabang Cianjur Kota Muka</h3>
+                <p>{{ $shop_settings['shop_address'] ?? 'Jl. Dr. Muwardi No.48, Muka, Kec. Cianjur, Kab. Cianjur, Jawa Barat 43215' }}</p>
+                <p><strong>Jam Buka:</strong> {{ $shop_settings['shop_operational_hours'] ?? 'Senin–Sabtu: 08.00–17.00' }}</p>
+            </div>
+            <div class="branch-card">
+                <h3><i class="fa-solid fa-location-dot" style="color:var(--cat-gold-600);" aria-hidden="true"></i> Cabang Ciranjang</h3>
+                <p>Jl. Raya Cianjur–Bandung, Ciranjang, Kab. Cianjur, Jawa Barat 43282</p>
+                <p><strong>Jam Buka:</strong> {{ $shop_settings['shop_operational_hours'] ?? 'Senin–Sabtu: 08.00–17.00' }}</p>
+            </div>
+        </div>
+    </section>
+
+    {{-- ══════════════════ FAQ INTERAKTIF ══════════════════ --}}
+    <section class="catalog-section catalog-section--main" x-data="{ openFaq: 1 }">
+        <div class="catalog-section-header">
+            <div>
+                <h2 class="catalog-section-title">Pertanyaan Umum</h2>
+                <p class="catalog-section-meta">Informasi seputar pemesanan, pengambilan di toko, dan penyimpanan kurma.</p>
+            </div>
+        </div>
+        <div class="faq-list">
+            <div class="faq-item">
+                <button type="button" class="faq-trigger" @click="openFaq = openFaq === 1 ? 0 : 1">
+                    <span>Bagaimana cara memesan dan cek ongkos kirim?</span>
+                    <i class="fa-solid" :class="openFaq === 1 ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i>
+                </button>
+                <div class="faq-body" x-show="openFaq === 1">
+                    Pilih produk ke keranjang, buka keranjang lalu klik <strong>Lanjut ke Form Pengiriman</strong>. Setelah mengisi alamat dan menekan <strong>Konfirmasi &amp; Cek Ongkir via WhatsApp</strong>, pesanan Anda otomatis tercatat dan diarahkan ke WhatsApp admin untuk info ongkir termurah.
+                </div>
+            </div>
+            <div class="faq-item">
+                <button type="button" class="faq-trigger" @click="openFaq = openFaq === 2 ? 0 : 2">
+                    <span>Apakah bisa ambil langsung di toko (Takeaway)?</span>
+                    <i class="fa-solid" :class="openFaq === 2 ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i>
+                </button>
+                <div class="faq-body" x-show="openFaq === 2" style="display:none;">
+                    Bisa. Pada Form Pengiriman, pilih <strong>Ambil di toko</strong> lalu pilih cabang tujuan (<strong>Cianjur Kota Muka</strong> atau <strong>Ciranjang</strong>) agar pesanan disiapkan terlebih dahulu.
+                </div>
+            </div>
+            <div class="faq-item">
+                <button type="button" class="faq-trigger" @click="openFaq = openFaq === 3 ? 0 : 3">
+                    <span>Apakah tersedia harga grosir atau pembelian per dus?</span>
+                    <i class="fa-solid" :class="openFaq === 3 ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i>
+                </button>
+                <div class="faq-body" x-show="openFaq === 3" style="display:none;">
+                    Ya, produk dengan harga grosir otomatis menampilkan badge <strong>Harga Grosir</strong> di kartu produk. Saat jumlah pembelian mencapai batas minimum, harga di keranjang otomatis menyesuaikan ke harga grosir.
+                </div>
+            </div>
+            <div class="faq-item">
+                <button type="button" class="faq-trigger" @click="openFaq = openFaq === 4 ? 0 : 4">
+                    <span>Bagaimana cara menyimpan kurma agar tetap segar?</span>
+                    <i class="fa-solid" :class="openFaq === 4 ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i>
+                </button>
+                <div class="faq-body" x-show="openFaq === 4" style="display:none;">
+                    Simpan di wadah tertutup rapat di dalam kulkas (chiller) agar kelembapan dan rasa manisnya terjaga lebih lama, terutama untuk kurma basah seperti Sukari.
+                </div>
+            </div>
         </div>
     </section>
 

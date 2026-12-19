@@ -1196,7 +1196,8 @@
                 <h4>Produk</h4>
                 <ul>
                     <li><a href="{{ route('shop.index', ['category' => 'Kurma']) }}">Kurma Pilihan</a></li>
-                    <li><a href="{{ route('shop.index', ['category' => 'Premium']) }}">Kurma Premium</a></li>
+                    <li><a href="{{ route('shop.hampers') }}">Paket Hampers</a></li>
+                    <li><a href="{{ route('shop.track') }}">Lacak Pesanan</a></li>
                     <li><a href="{{ route('shop.index') }}">Lihat Semua</a></li>
                 </ul>
             </div>
@@ -1374,7 +1375,7 @@
                         <h4 class="guide-step-title">Buka Keranjang Belanja</h4>
                         <p class="guide-step-desc">
                             Klik tombol gambar keranjang <span class="guide-step-highlight"><i class="fa-solid fa-basket-shopping"></i></span> di kanan atas layar untuk meninjau belanjaan Anda, lalu klik 
-                            <strong style="color: var(--clr-primary);">Lanjut ke Pembayaran</strong>.
+                            <strong style="color: var(--clr-primary);">Lanjut ke Form Pengiriman</strong>.
                         </p>
                     </div>
                 </div>
@@ -1383,11 +1384,9 @@
                 <div class="guide-step-card">
                     <div class="guide-step-num">3</div>
                     <div>
-                        <h4 class="guide-step-title">Lengkapi Alamat (Pakai GPS)</h4>
+                        <h4 class="guide-step-title">Pilih Ambil di Toko atau Kirim Kurir</h4>
                         <p class="guide-step-desc">
-                            Isi nama penerima dan WhatsApp. Klik tombol 
-                            <strong style="color: var(--clr-primary-light);"><i class="fa-solid fa-location-crosshairs"></i> Gunakan Lokasi Saat Ini</strong> 
-                            agar alamat terisi otomatis. Anda tinggal melengkapi kolom <strong>RT / RW / No. Rumah</strong> yang kosong.
+                            Isi nama &amp; nomor WhatsApp Anda. Pilih <strong>Ambil di toko</strong> (Cianjur Kota Muka / Ciranjang) atau <strong>Kirim kurir</strong> lalu lengkapi alamat pengiriman.
                         </p>
                     </div>
                 </div>
@@ -1396,9 +1395,9 @@
                 <div class="guide-step-card">
                     <div class="guide-step-num">4</div>
                     <div>
-                        <h4 class="guide-step-title">Pilih Ekspedisi &amp; Bayar</h4>
+                        <h4 class="guide-step-title">Konfirmasi &amp; Cek Ongkir via WhatsApp</h4>
                         <p class="guide-step-desc">
-                            Pilih jenis pengiriman (JNE/Pos/J&amp;T), lalu pilih metode pembayaran dan bayar. Pesanan Anda siap dikirim!
+                            Klik <strong>Konfirmasi &amp; Cek Ongkir via WhatsApp</strong>. Pesanan Anda otomatis tercatat dan diarahkan ke WhatsApp admin untuk konfirmasi stok serta ongkos kirim!
                         </p>
                     </div>
                 </div>

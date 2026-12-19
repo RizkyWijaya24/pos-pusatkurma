@@ -4353,6 +4353,79 @@
                             </div>
                         </div>
 
+                        <!-- Trust Strip & Quick Use-Cases Config Card -->
+                        @php
+                            $defaultTrustItems = [
+                                ['title' => 'Kurma Segar & Asli', 'desc' => 'Kualitas terjaga dengan penyimpanan dingin.'],
+                                ['title' => 'Harga Ecer & Grosir', 'desc' => 'Tersedia porsi 250g hingga harga dus/partai.'],
+                                ['title' => '2 Cabang Cianjur', 'desc' => 'Bisa ambil di Kota Muka atau Ciranjang.'],
+                                ['title' => 'Konfirmasi Cepat WA', 'desc' => 'Admin bantu cek stok & ongkir termurah.'],
+                            ];
+                            $savedTrustItems = json_decode($settings['shop_trust_items'] ?? '[]', true);
+                            $trustItems = is_array($savedTrustItems) && count($savedTrustItems) === 4 ? $savedTrustItems : $defaultTrustItems;
+
+                            $defaultUseCases = [
+                                ['label' => 'Kurma Sukari Favorit', 'query' => 'sukari'],
+                                ['label' => 'Kurma Ajwa Sunnah', 'query' => 'ajwa'],
+                                ['label' => 'Madu & Herbal', 'query' => 'madu'],
+                            ];
+                            $savedUseCases = json_decode($settings['shop_quick_usecases'] ?? '[]', true);
+                            $useCases = is_array($savedUseCases) && count($savedUseCases) === 3 ? $savedUseCases : $defaultUseCases;
+                        @endphp
+                        <div class="admin-card bg-white p-6 rounded-3xl border border-slate-100 shadow-md flex flex-col gap-5">
+                            <span class="text-xs font-black text-emerald-800 uppercase tracking-wider block border-b border-slate-100 pb-2">Keunggulan Toko &amp; Pintasan Cepat (/shop)</span>
+
+                            <div class="space-y-3">
+                                <label class="inline-flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" name="settings[shop_show_trust_strip]" value="1"
+                                           {{ ($settings['shop_show_trust_strip'] ?? '1') !== '0' ? 'checked' : '' }}
+                                           class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                                    <span class="text-xs font-bold text-slate-700">Tampilkan 4 Kartu Keunggulan di bawah Hero</span>
+                                </label>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    @foreach($trustItems as $idx => $tItem)
+                                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2">
+                                            <input type="text"
+                                                   name="settings[shop_trust_items][{{ $idx }}][title]"
+                                                   value="{{ $tItem['title'] ?? '' }}"
+                                                   placeholder="Judul kartu {{ $idx + 1 }}"
+                                                   class="w-full border-slate-200 rounded-xl text-xs font-bold py-2 px-3">
+                                            <input type="text"
+                                                   name="settings[shop_trust_items][{{ $idx }}][desc]"
+                                                   value="{{ $tItem['desc'] ?? '' }}"
+                                                   placeholder="Deskripsi singkat"
+                                                   class="w-full border-slate-200 rounded-xl text-xs py-2 px-3">
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+
+                            <div class="space-y-3 pt-3 border-t border-slate-100">
+                                <label class="inline-flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" name="settings[shop_show_quick_usecases]" value="1"
+                                           {{ ($settings['shop_show_quick_usecases'] ?? '1') !== '0' ? 'checked' : '' }}
+                                           class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                                    <span class="text-xs font-bold text-slate-700">Tampilkan Tombol Pintasan Pencarian Cepat</span>
+                                </label>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                    @foreach($useCases as $idx => $uc)
+                                        <div class="p-3 rounded-2xl bg-amber-50/50 border border-amber-200/60 space-y-2">
+                                            <input type="text"
+                                                   name="settings[shop_quick_usecases][{{ $idx }}][label]"
+                                                   value="{{ $uc['label'] ?? '' }}"
+                                                   placeholder="Label tombol {{ $idx + 1 }}"
+                                                   class="w-full border-slate-200 rounded-xl text-xs font-bold py-2 px-3">
+                                            <input type="text"
+                                                   name="settings[shop_quick_usecases][{{ $idx }}][query]"
+                                                   value="{{ $uc['query'] ?? '' }}"
+                                                   placeholder="Kata kunci cari (misal: sukari)"
+                                                   class="w-full border-slate-200 rounded-xl text-xs py-2 px-3">
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Produk Unggulan Config Card -->
                         <div class="admin-card bg-white p-6 rounded-3xl border border-slate-100 shadow-md flex flex-col gap-4"
                              x-data="{ searchQuery: '' }">

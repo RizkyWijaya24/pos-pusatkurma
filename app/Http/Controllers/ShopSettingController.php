@@ -48,6 +48,12 @@ class ShopSettingController extends Controller
         if (!isset($settings['shop_enabled'])) {
             Setting::set('shop_enabled', '0');
         }
+        if (!isset($settings['shop_show_trust_strip'])) {
+            Setting::set('shop_show_trust_strip', '0');
+        }
+        if (!isset($settings['shop_show_quick_usecases'])) {
+            Setting::set('shop_show_quick_usecases', '0');
+        }
 
         return redirect()->route('admin.dashboard', ['tab' => 'settings'])->with('success', 'Pengaturan shop berhasil diperbarui!');
     }
