@@ -110,6 +110,7 @@
         ])->values()) }},
         search: '',
         shippingCost: {{ (int) old('shipping_cost', 0) }},
+        discount: {{ (int) old('discount', 0) }},
         paymentStatus: '{{ old('payment_status', 'pending') }}',
         items: [],
         addProduct(p) {
@@ -149,7 +150,7 @@
             return this.items.reduce((sum, item) => sum + Math.round(this.getUnitPrice(item) * (parseFloat(item.qty) || 0)), 0);
         },
         get grandTotal() {
-            return this.subtotal + (parseInt(this.shippingCost) || 0);
+            return Math.max(0, this.subtotal + (parseInt(this.shippingCost) || 0) - (parseInt(this.discount) || 0));
         },
         formatRp(num) {
             return 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(num || 0));
@@ -208,6 +209,10 @@
                         <div>
                             <label class="aoc-label">Ongkos Kirim (Rp)</label>
                             <input type="number" name="shipping_cost" min="0" x-model="shippingCost" class="aoc-input">
+                        </div>
+                        <div>
+                            <label class="aoc-label">Diskon (Rp)</label>
+                            <input type="number" name="discount" min="0" x-model="discount" class="aoc-input">
                         </div>
                         <div>
                             <label class="aoc-label">Status Pembayaran</label>
@@ -296,6 +301,10 @@
                     <div class="aoc-summary-row">
                         <span>Ongkos Kirim</span>
                         <strong x-text="formatRp(shippingCost)"></strong>
+                    </div>
+                    <div class="aoc-summary-row" x-show="(parseInt(discount) || 0) > 0" style="color:#e11d48;display:none;">
+                        <span>Diskon</span>
+                        <strong x-text="'- ' + formatRp(discount)"></strong>
                     </div>
                     <div class="aoc-summary-total">
                         <span>Total</span>

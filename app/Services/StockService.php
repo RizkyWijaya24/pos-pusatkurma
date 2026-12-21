@@ -505,6 +505,8 @@ class StockService
                 default => strtoupper((string) ($order->payment_channel ?: 'ONLINE')),
             };
 
+            $totalDiscount = (int) ($order->coupon_discount ?? 0) + (int) ($order->referral_discount ?? 0);
+
             Transaction::create([
                 'cashier_id'       => auth()->id() ?? User::where('role', 'admin')->first()?->id ?? User::first()?->id,
                 'transaction_code' => $trxCode,
@@ -513,7 +515,7 @@ class StockService
                 'customer_phone'   => $order->customer_phone,
                 'items_summary'    => $itemsSummary,
                 'total_price'      => (int) $order->subtotal_amount,
-                'discount'         => 0,
+                'discount'         => $totalDiscount,
                 'shipping_cost'    => (int) $order->shipping_cost,
                 'total_cost'       => (int) $totalCost,
                 'payment_method'   => $paymentMethod,

@@ -200,6 +200,15 @@
                 {{ $order->shipping_cost > 0 ? 'Rp ' . number_format($order->shipping_cost, 0, ',', '.') : 'Konfirmasi Admin' }}
             </td>
         </tr>
+        @php
+            $pdfDiscount = (int) ($order->coupon_discount ?? 0) + (int) ($order->referral_discount ?? 0);
+        @endphp
+        @if($pdfDiscount > 0)
+            <tr>
+                <td>Diskon</td>
+                <td class="val" style="color: #be123c;">- Rp {{ number_format($pdfDiscount, 0, ',', '.') }}</td>
+            </tr>
+        @endif
         <tr class="grand">
             <td>Total</td>
             <td class="val">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</td>

@@ -272,6 +272,7 @@ class OrderController extends Controller
             'shipping_address' => 'required|string|min:5|max:500',
             'destination_city_name' => 'nullable|string|max:100',
             'shipping_cost' => 'nullable|integer|min:0|max:10000000',
+            'discount' => 'nullable|integer|min:0|max:100000000',
             'shipping_notes' => 'nullable|string|max:500',
             'payment_status' => 'required|in:pending,paid',
             'stock_location_id' => 'nullable|integer|exists:stock_locations,id',
@@ -306,6 +307,7 @@ class OrderController extends Controller
             }
 
             $shippingCost = (int) ($validated['shipping_cost'] ?? 0);
+            $discount = min($subtotal + $shippingCost, max(0, (int) ($validated['discount'] ?? 0)));
             $paymentStatus = $validated['payment_status'];
 
             $order = Order::create([
@@ -320,9 +322,11 @@ class OrderController extends Controller
                 'shipping_service_name' => 'Input Manual Admin',
                 'shipping_cost' => $shippingCost,
                 'subtotal_amount' => $subtotal,
+                'coupon_code' => $discount > 0 ? 'ADMIN-DISC' : null,
+                'coupon_discount' => $discount,
                 'payment_fee' => 0,
                 'payment_channel' => 'admin',
-                'total_amount' => $subtotal + $shippingCost,
+                'total_amount' => max(0, $subtotal + $shippingCost - $discount),
                 'payment_status' => $paymentStatus,
                 'status' => $paymentStatus === 'paid' ? 'paid' : 'pending',
             ]);
