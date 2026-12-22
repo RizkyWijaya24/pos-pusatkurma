@@ -84,6 +84,8 @@ class OrderController extends Controller
             // Jika status pengiriman maju ke paid/processing/shipped/completed, otomatis set payment_status = paid
             if (in_array($newStatus, ['paid', 'processing', 'shipped', 'completed']) && $order->payment_status !== 'paid') {
                 $updates['payment_status'] = 'paid';
+            } elseif ($newStatus === 'pending') {
+                $updates['payment_status'] = 'pending';
             } elseif ($newStatus === 'cancelled' || $newStatus === 'failed') {
                 $updates['payment_status'] = 'failed';
             }
