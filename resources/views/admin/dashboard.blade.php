@@ -340,7 +340,7 @@
         selectedCustomer: null,
         selectedHistoryTrx: null,
         showInstallmentModal: false,
-        installmentForm: { transaction_id: null, transaction_code: '', amount: '', payment_method: 'Tunai', note: '', max_amount: 0 },
+        installmentForm: { mode: 'single', customer_name: '', transaction_id: null, transaction_code: '', amount: '', payment_method: 'Tunai', note: '', max_amount: 0, submitting: false },
         showManualReceivableModal: false,
         manualReceivableForm: { customer_name: '', customer_phone: '', description: '', amount: '', down_payment: '', transaction_date: '', submitting: false },
 
@@ -465,12 +465,30 @@
 
         openInstallmentModal(trx) {
             this.installmentForm = {
+                mode: 'single',
+                customer_name: this.selectedCustomer ? this.selectedCustomer.customer_name : '',
                 transaction_id: trx.id,
                 transaction_code: trx.transaction_code,
                 amount: '',
                 payment_method: 'Tunai',
                 note: '',
                 max_amount: trx.outstanding_amount,
+                submitting: false
+            };
+            this.showInstallmentModal = true;
+        },
+
+        openAccumulativeInstallmentModal(customer) {
+            if (!customer || !customer.total_outstanding || customer.total_outstanding <= 0) return;
+            this.installmentForm = {
+                mode: 'accumulative',
+                customer_name: customer.customer_name,
+                transaction_id: null,
+                transaction_code: 'Akumulatif (' + (customer.transactions ? customer.transactions.length : 0) + ' Nota)',
+                amount: '',
+                payment_method: 'Tunai',
+                note: '',
+                max_amount: customer.total_outstanding,
                 submitting: false
             };
             this.showInstallmentModal = true;
@@ -490,19 +508,31 @@
 
             this.installmentForm.submitting = true;
             const csrfToken = document.querySelector('meta[name=csrf-token]').getAttribute('content');
+            const isAccumulative = this.installmentForm.mode === 'accumulative';
+            const url = isAccumulative
+                ? '{{ route("admin.receivables.pay-accumulative") }}'
+                : `/admin/transactions/${this.installmentForm.transaction_id}/installments`;
+            const payload = isAccumulative
+                ? {
+                    customer_name: this.installmentForm.customer_name,
+                    amount: amount,
+                    payment_method: this.installmentForm.payment_method,
+                    note: this.installmentForm.note
+                }
+                : {
+                    amount: amount,
+                    payment_method: this.installmentForm.payment_method,
+                    note: this.installmentForm.note
+                };
 
-            fetch(`/admin/transactions/${this.installmentForm.transaction_id}/installments`, {
+            fetch(url, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'X-CSRF-TOKEN': csrfToken,
                     'Accept': 'application/json'
                 },
-                body: JSON.stringify({
-                    amount: amount,
-                    payment_method: this.installmentForm.payment_method,
-                    note: this.installmentForm.note
-                })
+                body: JSON.stringify(payload)
             })
             .then(async res => {
                 let data = {};
@@ -3560,6 +3590,19 @@
                             </div>
                         </div>
 
+                        <!-- Bayar Cicilan Akumulatif (Total Hutang Pelanggan) -->
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-emerald-50/70 border border-emerald-200/80 p-3.5 rounded-2xl">
+                            <div class="text-xs text-emerald-900">
+                                <strong class="block font-extrabold">Bayar Cicilan ke Total Hutang (Akumulatif)</strong>
+                                <span class="text-[11px] text-emerald-700">Nominal otomatis memotong nota tertua terlebih dahulu.</span>
+                            </div>
+                            <button type="button"
+                                    @click="openAccumulativeInstallmentModal(selectedCustomer)"
+                                    class="px-4 py-2.5 text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl transition shadow-md shadow-emerald-700/15 shrink-0 whitespace-nowrap">
+                                Bayar Akumulatif
+                            </button>
+                        </div>
+
                         <!-- Outstanding Invoices List -->
                         <div class="flex flex-col gap-4 mt-2">
                             <span class="text-xs font-black text-slate-400 uppercase tracking-wider block">Daftar Invoice Belum Lunas</span>
@@ -3930,12 +3973,15 @@
                     <!-- Invoice Details -->
                     <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 flex flex-col gap-1 text-xs">
                         <div class="flex justify-between">
-                            <span class="text-slate-500">Invoice:</span>
-                            <strong class="text-emerald-800" x-text="installmentForm.transaction_code"></strong>
+                            <span class="text-slate-500" x-text="installmentForm.mode === 'accumulative' ? 'Pelanggan:' : 'Invoice:'"></span>
+                            <strong class="text-emerald-800" x-text="installmentForm.mode === 'accumulative' ? (installmentForm.customer_name + ' · ' + installmentForm.transaction_code) : installmentForm.transaction_code"></strong>
                         </div>
                         <div class="flex justify-between border-t border-slate-100/80 pt-1.5 mt-1.5 font-bold">
-                            <span class="text-slate-500">Maksimal Sisa Tagihan:</span>
+                            <span class="text-slate-500" x-text="installmentForm.mode === 'accumulative' ? 'Total Sisa Hutang:' : 'Maksimal Sisa Tagihan:'"></span>
                             <span class="text-rose-600 font-extrabold" x-text="formatRupiah(installmentForm.max_amount)"></span>
+                        </div>
+                        <div x-show="installmentForm.mode === 'accumulative'" class="text-[11px] text-emerald-700 font-semibold pt-1">
+                            Pembayaran otomatis memotong nota tertua terlebih dahulu hingga lunas.
                         </div>
                     </div>
 

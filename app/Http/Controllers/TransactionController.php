@@ -2920,6 +2920,140 @@ class TransactionController extends Controller
     }
 
     /**
+     * Bayar cicilan akumulatif untuk total piutang 1 pelanggan (otomatis potong nota tertua / FIFO).
+     */
+    public function storeAccumulativeInstallment(Request $request)
+    {
+        if (!auth()->user()->isAdmin() && !auth()->user()->isOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Anda tidak memiliki akses untuk melakukan tindakan ini.'
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'customer_name' => 'required|string|max:255',
+            'amount' => 'required|integer|min:1',
+            'payment_method' => 'required|string',
+            'note' => 'nullable|string|max:255',
+        ]);
+
+        $normalizedName = strtolower(trim($validated['customer_name']));
+        $lockKey = 'acc_installment_lock_' . md5($normalizedName);
+        $lock = Cache::lock($lockKey, 5);
+        if (!$lock->get()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pembayaran cicilan sedang diproses. Mohon tunggu sebentar.'
+            ], 429);
+        }
+
+        $settledTransactions = [];
+
+        try {
+            $result = DB::transaction(function () use ($validated, $normalizedName, &$settledTransactions) {
+                $invoices = Transaction::where('transaction_type', 'wholesale')
+                    ->where('payment_method', 'Piutang / Tempo')
+                    ->where('payment_status', 'unpaid')
+                    ->whereRaw('LOWER(TRIM(customer_name)) = ?', [$normalizedName])
+                    ->orderBy('created_at', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($invoices->isEmpty()) {
+                    throw new \RuntimeException('Tidak ada nota piutang yang belum lunas untuk pelanggan ini.');
+                }
+
+                $invoiceRemainingMap = [];
+                $totalRemaining = 0;
+                foreach ($invoices as $inv) {
+                    $paid = (int) $inv->installments()->sum('amount');
+                    $rem = max(0, (int) $inv->total_price - $paid);
+                    if ($rem > 0) {
+                        $invoiceRemainingMap[$inv->id] = $rem;
+                        $totalRemaining += $rem;
+                    }
+                }
+
+                $payAmount = (int) $validated['amount'];
+                if ($payAmount > $totalRemaining) {
+                    throw new \RuntimeException(
+                        'Nominal melebihi total sisa piutang! Total sisa hutang saat ini: Rp ' . number_format($totalRemaining, 0, ',', '.')
+                    );
+                }
+
+                $remainingToAllocate = $payAmount;
+                $settledCount = 0;
+                $touchedCount = 0;
+                $loyaltyService = app(\App\Services\MemberLoyaltyService::class);
+                $userNote = trim((string) ($validated['note'] ?? ''));
+                $finalNote = $userNote !== '' ? ($userNote . ' [Cicilan Akumulatif]') : 'Cicilan Akumulatif';
+
+                foreach ($invoices as $inv) {
+                    if ($remainingToAllocate <= 0) {
+                        break;
+                    }
+                    $invRem = $invoiceRemainingMap[$inv->id] ?? 0;
+                    if ($invRem <= 0) {
+                        continue;
+                    }
+
+                    $payForThis = min($remainingToAllocate, $invRem);
+                    $inv->installments()->create([
+                        'amount' => $payForThis,
+                        'payment_method' => $validated['payment_method'],
+                        'note' => $finalNote,
+                    ]);
+                    $touchedCount++;
+                    $remainingToAllocate -= $payForThis;
+
+                    if ($payForThis >= $invRem) {
+                        $inv->update(['payment_status' => 'paid']);
+                        $loyaltyService->creditDeferredDpEarn($inv, auth()->user());
+                        $settledTransactions[] = $inv->id;
+                        $settledCount++;
+                    }
+                }
+
+                return [
+                    'paid_amount' => $payAmount,
+                    'remaining_total' => max(0, $totalRemaining - $payAmount),
+                    'touched_count' => $touchedCount,
+                    'settled_count' => $settledCount,
+                ];
+            });
+        } catch (\Throwable $e) {
+            Log::error('storeAccumulativeInstallment failed: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        } finally {
+            $lock->release();
+        }
+
+        if (!empty($settledTransactions)) {
+            $freshList = Transaction::with('member')->whereIn('id', $settledTransactions)->get();
+            foreach ($freshList as $freshTrx) {
+                if ($freshTrx->member) {
+                    try {
+                        \App\Events\MemberTransactionCompleted::dispatch($freshTrx, $freshTrx->member, 'dp_settled');
+                    } catch (\Throwable $e) {
+                        Log::warning('MemberTransactionCompleted (dp_settled) dispatch failed: ' . $e->getMessage());
+                    }
+                }
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pembayaran Rp ' . number_format($result['paid_amount'], 0, ',', '.') . ' berhasil dialokasikan ke ' . $result['touched_count'] . ' nota (' . $result['settled_count'] . ' nota lunas).',
+            'remaining_total' => $result['remaining_total'],
+        ]);
+    }
+
+    /**
      * Store a DP installment / settlement payment from Kasir.
      */
     public function kasirStoreInstallment(Request $request, Transaction $transaction)

@@ -82,6 +82,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/receivables', [\App\Http\Controllers\TransactionController::class, 'getReceivables'])->name('receivables.index');
         Route::post('/receivables/manual', [\App\Http\Controllers\TransactionController::class, 'storeManualReceivable'])->name('receivables.store-manual');
         Route::get('/receivables/history', [\App\Http\Controllers\TransactionController::class, 'getReceivablesHistory'])->name('receivables.history');
+        Route::post('/receivables/pay-accumulative', [\App\Http\Controllers\TransactionController::class, 'storeAccumulativeInstallment'])->name('receivables.pay-accumulative');
         Route::post('/transactions/{transaction}/installments', [\App\Http\Controllers\TransactionController::class, 'storeInstallment'])->name('transactions.store-installment');
 
         // ── Pembelian & Stok Masuk (Procurement & Utang Supplier) ──
