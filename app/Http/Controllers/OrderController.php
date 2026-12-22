@@ -117,8 +117,8 @@ class OrderController extends Controller
                         "Pengembalian stok: Pesanan Online #{$fresh->order_code} dibatalkan / dikembalikan ke pending"
                     );
                     $trx = Transaction::where('transaction_code', 'TRX-ONL-' . $fresh->order_code)->first();
-                    if ($trx && $trx->payment_status !== 'cancelled') {
-                        $trx->update(['payment_status' => 'cancelled']);
+                    if ($trx) {
+                        $trx->delete();
                     }
                 }
 
