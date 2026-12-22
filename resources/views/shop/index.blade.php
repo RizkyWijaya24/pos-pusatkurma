@@ -259,6 +259,46 @@
         font-weight: 700;
     }
 
+    /* Sticky Search inside Control Bar */
+    .sticky-search-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: #f5f7f5;
+        border: 1px solid var(--cat-border);
+        border-radius: 10px;
+        padding: 4px 8px 4px 12px;
+    }
+    .sticky-search-row:focus-within {
+        border-color: var(--cat-emerald-600);
+        background: #ffffff;
+    }
+    .sticky-search-input {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        background: transparent;
+        font-family: inherit;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: var(--cat-ink);
+        outline: none;
+        padding: 5px 0;
+    }
+    .sticky-search-clear {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        border: none;
+        background: #e2ebe6;
+        color: var(--cat-emerald-950);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        flex-shrink: 0;
+    }
+
     /* Category & Sort Scroll Row */
     .controls-filter-row {
         display: flex;
@@ -516,8 +556,25 @@
     }
     @media (max-width: 640px) {
         .featured-slider-track {
-            grid-auto-columns: 62%;
+            grid-auto-columns: 64%;
             gap: 10px;
+            align-items: start;
+        }
+        .featured-slider-track .catalog-card-media {
+            aspect-ratio: 4 / 3;
+        }
+        .featured-slider-track .catalog-card-body {
+            flex: 0 1 auto;
+            padding: 8px 10px 6px;
+            gap: 3px;
+        }
+        .featured-slider-track .catalog-card-title {
+            min-height: 0;
+            margin-bottom: 2px;
+        }
+        .featured-slider-track .catalog-card-footer {
+            padding: 6px 10px 10px;
+            gap: 5px;
         }
     }
 
@@ -1336,6 +1393,23 @@
             <div class="controls-context-note">
                 <i class="fa-solid fa-circle-info" style="color: var(--cat-emerald-600);" aria-hidden="true"></i>
                 <span>Status stok adalah gabungan semua cabang. Pilihan ambil di toko atau kirim kurir diisi saat checkout.</span>
+            </div>
+
+            <div class="sticky-search-row">
+                <i class="fa-solid fa-magnifying-glass" style="color: var(--cat-emerald-800); font-size: 13px;" aria-hidden="true"></i>
+                <input type="search"
+                       class="sticky-search-input"
+                       placeholder="Cari produk atau kategori..."
+                       x-model.debounce.120ms="searchQuery"
+                       aria-label="Cari produk (sticky)">
+                <button type="button"
+                        class="sticky-search-clear"
+                        x-show="searchQuery.trim().length > 0"
+                        @click="searchQuery = ''"
+                        aria-label="Hapus pencarian"
+                        style="display: none;">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
             </div>
 
             {{-- Row 2: Horizontal Category Chips + Sort Pills --}}
