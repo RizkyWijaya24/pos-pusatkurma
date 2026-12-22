@@ -108,8 +108,9 @@ class DashboardController extends Controller
             : 'all';
 
         $cacheKey = "kasir_products_v{$version}_loc_" . ($locationId ?? 'all') . "_" . $cacheCategoryKey;
+        $branchName = $user->branch ?? null;
 
-        $products = Cache::remember($cacheKey, 120, function () use ($category, $locationId) {
+        $products = Cache::remember($cacheKey, 120, function () use ($category, $locationId, $branchName) {
             $query = Product::where('is_active', true)->with(['productStocks', 'bundleItems.product.productStocks']);
 
             // Proteksi Strict Mode Database cPanel:
@@ -119,8 +120,10 @@ class DashboardController extends Controller
             }
 
             $productsFromDb = $query->get();
+            $promoService = app(\App\Services\PromoService::class);
+            $activeAutoPromos = $promoService->getActiveAutoPromos('pos', $branchName);
 
-            return $productsFromDb->map(function ($product) use ($locationId) {
+            return $productsFromDb->map(function ($product) use ($locationId, $promoService, $activeAutoPromos) {
                 $stock = 0.0;
                 if ($locationId) {
                     if ($product->is_bundle) {
@@ -158,7 +161,8 @@ class DashboardController extends Controller
                     'price_unit' => $product->price_unit,
                     'image_path' => $product->image_path,
                     'stock' => $stock,
-                    'price_tiers' => $product->price_tiers ?? []
+                    'price_tiers' => $product->price_tiers ?? [],
+                    'promo' => $promoService->resolveProductPromo($product, $activeAutoPromos, false),
                 ];
             })->values();
         });

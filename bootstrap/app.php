@@ -27,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: [
             'shop/chatbot/query',
             'shop/checkout',
+            'shop/promo/validate',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

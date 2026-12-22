@@ -672,6 +672,16 @@
         background: linear-gradient(135deg, var(--cat-gold-600), var(--cat-gold-700));
         color: #fff;
     }
+    .catalog-pill-badge--promo {
+        background: linear-gradient(135deg, #e11d48, #be123c);
+        color: #fff;
+    }
+    .catalog-price-strike {
+        font-size: 12px;
+        color: #94a3b8;
+        text-decoration: line-through;
+        font-variant-numeric: tabular-nums;
+    }
     .catalog-pill-badge--shipping {
         background: var(--cat-emerald-800);
         color: #fff;
@@ -1877,6 +1887,7 @@ document.addEventListener('alpine:init', () => {
                         image_path: product.image_path,
                         weight_grams: product.weight_grams || 500,
                         price_tiers: product.price_tiers || null,
+                        promo: product.promo || null,
                     }, qty);
                 }
             },

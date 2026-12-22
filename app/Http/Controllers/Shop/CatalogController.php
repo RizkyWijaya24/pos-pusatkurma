@@ -188,6 +188,8 @@ class CatalogController extends Controller
 
                 $featuredIds = array_map('intval', json_decode(Setting::get('featured_product_ids', '[]'), true) ?: []);
                 $freeShippingIds = array_map('intval', json_decode(Setting::get('free_shipping_product_ids', '[]'), true) ?: []);
+                $promoService = app(\App\Services\PromoService::class);
+                $activeAutoPromos = $promoService->getActiveAutoPromos('shop');
 
                 $categories = $allProducts
                     ->pluck('category')
@@ -249,6 +251,7 @@ class CatalogController extends Controller
                     $isFreeShipping = in_array((int) $product->id, $freeShippingIds, true);
                     $basePrice = (int) $product->selling_price;
                     $priceUnit = (string) $product->price_unit;
+                    $resolvedPromo = $promoService->resolveProductPromo($product, $activeAutoPromos, false);
 
                     $catalogProducts[] = [
                         'id' => (int) $product->id,
@@ -265,10 +268,13 @@ class CatalogController extends Controller
                         'is_featured' => $isFeatured,
                         'is_free_shipping' => $isFreeShipping,
                         'has_wholesale' => count($cleanTiers) > 0,
+                        'promo' => $resolvedPromo,
                         'detail_url' => route('shop.product.show', $product),
                         'branch_status' => $branchStatus,
                     ];
                 }
+
+                $promoByProductId = collect($catalogProducts)->pluck('promo', 'id');
 
                 $featuredProducts = collect();
                 if (!empty($featuredIds)) {
@@ -276,12 +282,13 @@ class CatalogController extends Controller
                         ->whereIn('id', $featuredIds)
                         ->take(8)
                         ->values()
-                        ->map(function ($product) use ($branchStatusByProduct) {
+                        ->map(function ($product) use ($branchStatusByProduct, $promoByProductId) {
                             $product->branch_status = $branchStatusByProduct[$product->id] ?? [
                                 'cianjur' => 'empty',
                                 'ciranjang' => 'empty',
                                 'all' => 'empty',
                             ];
+                            $product->promo = $promoByProductId->get($product->id);
                             return $product;
                         });
                 }
@@ -396,6 +403,25 @@ class CatalogController extends Controller
     }
 
     /**
+     * POST /shop/promo/validate — Validasi kode kupon untuk /shop (stateless, terlindungi rate-limiter)
+     */
+    public function validateShopPromo(Request $request)
+    {
+        $request->validate([
+            'code' => 'required|string|max:60',
+            'subtotal' => 'required|integer|min:0',
+        ]);
+
+        $result = app(\App\Services\PromoService::class)->validateCoupon(
+            (string) $request->input('code'),
+            (int) $request->input('subtotal'),
+            'shop'
+        );
+
+        return response()->json($result, $result['valid'] ? 200 : 422);
+    }
+
+    /**
      * POST /shop/checkout — Simpan pesanan WhatsApp secara ringan ke tabel orders (tanpa payment gateway)
      */
     public function storeWhatsappOrder(Request $request)
@@ -409,6 +435,7 @@ class CatalogController extends Controller
             'district' => 'nullable|string|max:100',
             'city' => 'nullable|string|max:100',
             'notes' => 'nullable|string|max:500',
+            'promo_code' => 'nullable|string|max:60',
             'items' => 'required|array|min:1|max:50',
             'items.*.id' => 'required|integer',
             'items.*.qty' => 'required|numeric|min:1|max:100000',
@@ -429,9 +456,12 @@ class CatalogController extends Controller
 
         $branches = $this->resolvePublicBranches();
         $branchLabel = $branches[$validated['branch'] ?? '']['label'] ?? 'Semua Cabang';
+        $promoService = app(\App\Services\PromoService::class);
+        $activeAutoPromos = $promoService->getActiveAutoPromos('shop');
 
-        $order = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $products, $branchLabel) {
+        $order = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $products, $branchLabel, $promoService, $activeAutoPromos) {
             $subtotal = 0;
+            $autoPromoDiscount = 0;
             $orderItemsData = [];
 
             foreach ($validated['items'] as $row) {
@@ -444,6 +474,12 @@ class CatalogController extends Controller
                 $lineTotal = (int) round($unitPrice * $qty);
                 $subtotal += $lineTotal;
 
+                $isTierApplied = $unitPrice < (int) $product->selling_price;
+                $promoData = $promoService->resolveProductPromo($product, $activeAutoPromos, $isTierApplied);
+                if ($promoData) {
+                    $autoPromoDiscount += $promoService->calculateItemDiscount($promoData, $qty, $unitPrice);
+                }
+
                 $orderItemsData[] = [
                     'product_id' => $product->id,
                     'qty' => $qty,
@@ -455,6 +491,23 @@ class CatalogController extends Controller
             if (empty($orderItemsData)) {
                 throw new \RuntimeException('Tidak ada item valid.');
             }
+
+            $couponDiscount = 0;
+            $appliedCouponCode = null;
+            if (!empty($validated['promo_code'])) {
+                $couponCheck = $promoService->validateCoupon(
+                    (string) $validated['promo_code'],
+                    max(0, $subtotal - $autoPromoDiscount),
+                    'shop'
+                );
+                if ($couponCheck['valid']) {
+                    $couponDiscount = (int) $couponCheck['discount'];
+                    $appliedCouponCode = $couponCheck['code'];
+                }
+            }
+
+            $totalDiscount = min($subtotal, $autoPromoDiscount + $couponDiscount);
+            $discountCodeLabel = $appliedCouponCode ?? ($autoPromoDiscount > 0 ? 'AUTO-PROMO' : null);
 
             $shippingAddress = $validated['method'] === 'pickup'
                 ? "Ambil di Toko ({$branchLabel})"
@@ -472,15 +525,21 @@ class CatalogController extends Controller
                 'shipping_service_name' => $validated['method'] === 'pickup' ? "Ambil di {$branchLabel}" : 'Cek Ongkir via WhatsApp',
                 'shipping_cost' => 0,
                 'subtotal_amount' => $subtotal,
+                'coupon_code' => $discountCodeLabel,
+                'coupon_discount' => $totalDiscount,
                 'payment_fee' => 0,
                 'payment_channel' => 'whatsapp',
-                'total_amount' => $subtotal,
+                'total_amount' => max(0, $subtotal - $totalDiscount),
                 'payment_status' => 'pending',
                 'status' => 'pending',
             ]);
 
             foreach ($orderItemsData as $itemData) {
                 $order->orderItems()->create($itemData);
+            }
+
+            if ($appliedCouponCode) {
+                $promoService->incrementUsageByCode($appliedCouponCode);
             }
 
             return $order;

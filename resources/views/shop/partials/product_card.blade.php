@@ -26,6 +26,7 @@
 
             {{-- Top Left Status Badges --}}
             <div class="catalog-card-top-badges">
+                <span class="catalog-pill-badge catalog-pill-badge--promo" x-show="product.promo" x-text="product.promo ? product.promo.badge : ''"></span>
                 <span class="catalog-pill-badge catalog-pill-badge--featured" x-show="product.is_featured">
                     Unggulan
                 </span>
@@ -99,9 +100,13 @@
             <template x-if="product.price_unit !== 'gram'">
                 <div class="catalog-price-section">
                     <div class="catalog-price-main-row">
-                        <span class="catalog-price-main" x-text="'Rp ' + formatPrice(product.selling_price)"></span>
+                        <span class="catalog-price-main"
+                              x-text="'Rp ' + formatPrice((product.promo && product.promo.promo_price < product.selling_price) ? product.promo.promo_price : product.selling_price)"></span>
                         <span class="catalog-price-unit" x-text="'/ ' + product.price_unit"></span>
                     </div>
+                    <div class="catalog-price-strike"
+                         x-show="product.promo && product.promo.promo_price < product.selling_price"
+                         x-text="'Rp ' + formatPrice(product.selling_price) + ' / ' + product.price_unit"></div>
                     <div class="catalog-price-sub" x-show="product.price_unit === 'kg'">
                         Tersedia 1/2 kg: Rp <span x-text="formatPrice(Math.round(product.selling_price / 2))"></span>
                     </div>
@@ -221,6 +226,7 @@
             'price_tiers' => $cleanTiers,
             'gram_breakdowns' => $gramBreakdowns,
             'has_wholesale' => count($cleanTiers) > 0,
+            'promo' => $product->promo ?? null,
             'branch_status' => $branchStatusMap,
         ];
     @endphp
@@ -246,6 +252,9 @@
             </a>
 
             <div class="catalog-card-top-badges">
+                @if(!empty($product->promo['badge']))
+                    <span class="catalog-pill-badge catalog-pill-badge--promo">{{ $product->promo['badge'] }}</span>
+                @endif
                 @if(isset($isFeatured) && $isFeatured)
                     <span class="catalog-pill-badge catalog-pill-badge--featured">Unggulan</span>
                 @endif
@@ -315,9 +324,14 @@
             @else
                 <div class="catalog-price-section">
                     <div class="catalog-price-main-row">
-                        <span class="catalog-price-main">Rp {{ number_format($basePrice, 0, ',', '.') }}</span>
+                        <span class="catalog-price-main">
+                            Rp {{ number_format((!empty($product->promo) && $product->promo['promo_price'] < $basePrice) ? $product->promo['promo_price'] : $basePrice, 0, ',', '.') }}
+                        </span>
                         <span class="catalog-price-unit">/ {{ $priceUnit }}</span>
                     </div>
+                    @if(!empty($product->promo) && $product->promo['promo_price'] < $basePrice)
+                        <div class="catalog-price-strike">Rp {{ number_format($basePrice, 0, ',', '.') }} / {{ $priceUnit }}</div>
+                    @endif
                     @if($priceUnit === 'kg')
                         <div class="catalog-price-sub">Tersedia 1/2 kg: Rp {{ number_format((int) round($basePrice / 2), 0, ',', '.') }}</div>
                     @endif

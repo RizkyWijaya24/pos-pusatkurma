@@ -121,6 +121,10 @@
                     return '';
                 }
             })(),
+            promoCodeInput: '',
+            appliedPromoCoupon: null,
+            promoApplying: false,
+            promoMessage: '',
             showReceipt: false,
             showQtyModal: false,
             qtyProduct: null,
@@ -655,8 +659,93 @@
                 return isNaN(val) ? 0 : Math.max(0, Math.min(val, this.subtotal));
             },
 
+            getItemPromo(item) {
+                const liveProd = this.products.find(p => p.id === item.id) || item;
+                const promo = liveProd.promo || null;
+                if (!promo) return null;
+                const isReseller = this.selectedMember && this.selectedMember.tier === 'reseller' && liveProd.reseller_price && parseFloat(liveProd.reseller_price) > 0;
+                if (isReseller && promo.exclude_wholesale) return null;
+                return promo;
+            },
+
+            getItemPromoDiscount(item) {
+                const promo = this.getItemPromo(item);
+                if (!promo) return 0;
+                const qty = parseFloat(item.qty) || 0;
+                const unitPrice = this.getItemPrice(item);
+                if (qty <= 0 || unitPrice <= 0) return 0;
+
+                if (promo.discount_type === 'buy_x_get_y') {
+                    const buy = Math.max(1, parseInt(promo.buy_qty || 2, 10));
+                    const get = Math.max(1, parseInt(promo.get_qty || 1, 10));
+                    const freeSets = Math.floor(qty / (buy + get));
+                    return freeSets * get * unitPrice;
+                }
+                if (promo.discount_type === 'percent') {
+                    let perUnit = Math.round(unitPrice * (parseInt(promo.discount_value || 0, 10) / 100));
+                    if (promo.max_discount) perUnit = Math.min(perUnit, parseInt(promo.max_discount, 10));
+                    perUnit = Math.min(perUnit, unitPrice);
+                    return Math.round(perUnit * qty);
+                }
+                const perUnitFixed = Math.min(parseInt(promo.discount_value || 0, 10), unitPrice);
+                return Math.round(perUnitFixed * qty);
+            },
+
+            get autoPromoDiscountTotal() {
+                return this.cart.reduce((sum, item) => sum + this.getItemPromoDiscount(item), 0);
+            },
+
+            get couponDiscountAmount() {
+                if (!this.appliedPromoCoupon) return 0;
+                const base = Math.max(0, this.subtotal - this.autoPromoDiscountTotal);
+                if (base < (this.appliedPromoCoupon.min_purchase || 0)) return 0;
+                if (this.appliedPromoCoupon.discount_type === 'percent') {
+                    let disc = Math.round(base * (this.appliedPromoCoupon.discount_value || 0) / 100);
+                    if (this.appliedPromoCoupon.max_discount) disc = Math.min(disc, this.appliedPromoCoupon.max_discount);
+                    return Math.min(disc, base);
+                }
+                return Math.min(this.appliedPromoCoupon.discount_value || 0, base);
+            },
+
+            get totalDiscountAmount() {
+                return Math.min(this.subtotal, this.discountAmount + this.autoPromoDiscountTotal + this.couponDiscountAmount);
+            },
+
             get discountedSubtotal() {
-                return Math.max(0, this.subtotal - this.discountAmount);
+                return Math.max(0, this.subtotal - this.totalDiscountAmount);
+            },
+
+            async applyKasirPromo() {
+                const code = (this.promoCodeInput || '').trim().toUpperCase();
+                if (!code || this.promoApplying) return;
+                this.promoApplying = true;
+                this.promoMessage = '';
+                try {
+                    const csrf = document.querySelector('meta[name=csrf-token]').getAttribute('content');
+                    const res = await fetch('{{ route("kasir.promo.validate") }}', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                        body: JSON.stringify({ code, subtotal: Math.max(0, this.subtotal - this.autoPromoDiscountTotal) })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.valid) {
+                        this.appliedPromoCoupon = data;
+                        this.promoMessage = data.message || 'Promo diterapkan.';
+                    } else {
+                        this.appliedPromoCoupon = null;
+                        this.promoMessage = data.message || 'Kode promo tidak valid.';
+                    }
+                } catch (e) {
+                    this.promoMessage = 'Gagal memeriksa kode promo.';
+                } finally {
+                    this.promoApplying = false;
+                }
+            },
+
+            removeKasirPromo() {
+                this.appliedPromoCoupon = null;
+                this.promoCodeInput = '';
+                this.promoMessage = '';
             },
 
             get tax() {
@@ -818,7 +907,8 @@
                     },
                     body: JSON.stringify({
                         total_price: this.total,
-                        discount: this.discountAmount,
+                        discount: this.totalDiscountAmount,
+                        promo_code: this.appliedPromoCoupon ? this.appliedPromoCoupon.code : null,
                         payment_method: finalPaymentMethod,
                         customer_name: this.customerName.trim() || null,
                         customer_phone: this.customerPhone.trim() || null,
@@ -950,6 +1040,9 @@
             resetPOS() {
                 this.cart = [];
                 this.discount = '';
+                this.appliedPromoCoupon = null;
+                this.promoCodeInput = '';
+                this.promoMessage = '';
                 this.showReceipt = false;
                 this.checkoutStage = 0;
                 this.cashReceived = '';
@@ -1710,6 +1803,9 @@
                                 <!-- Price & Stock (Stacked cleanly to prevent overlapping) -->
                                 <div class="mt-2 flex flex-col gap-1">
                                     <span class="text-emerald-700 font-black text-base sm:text-lg leading-none" x-text="formatRupiah(product.price) + ' / ' + product.price_unit"></span>
+                                    <template x-if="product.promo">
+                                        <span class="text-[10px] text-rose-700 font-extrabold bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded self-start mt-0.5 select-none" x-text="product.promo.badge"></span>
+                                    </template>
                                     <template x-if="product.price_tiers && product.price_tiers.length > 0">
                                         <span class="text-[10px] text-emerald-600 font-bold bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded self-start mt-0.5 select-none">Harga Grosir Aktif</span>
                                     </template>
@@ -1924,6 +2020,46 @@
                         </div>
 
                         
+                        <!-- Promo Otomatis & Input Kode Kupon -->
+                        <template x-if="autoPromoDiscountTotal > 0">
+                            <div class="flex justify-between items-center text-xs font-extrabold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl">
+                                <span>Promo Otomatis</span>
+                                <span x-text="'-' + formatRupiah(autoPromoDiscountTotal)"></span>
+                            </div>
+                        </template>
+
+                        <div class="bg-slate-50 border border-slate-200/80 p-2 rounded-xl space-y-1.5">
+                            <div class="flex items-center gap-1.5">
+                                <input type="text"
+                                       x-model="promoCodeInput"
+                                       @keydown.enter.prevent="applyKasirPromo()"
+                                       placeholder="Kode Kupon Promo..."
+                                       class="w-full py-1 px-2 border-slate-200 rounded-lg text-xs font-bold uppercase">
+                                <button type="button"
+                                        x-show="!appliedPromoCoupon"
+                                        @click="applyKasirPromo()"
+                                        :disabled="promoApplying"
+                                        class="px-2.5 py-1 bg-emerald-700 text-white rounded-lg text-[11px] font-bold shrink-0">
+                                    Pakai
+                                </button>
+                                <button type="button"
+                                        x-show="appliedPromoCoupon"
+                                        @click="removeKasirPromo()"
+                                        class="px-2.5 py-1 bg-rose-100 text-rose-700 rounded-lg text-[11px] font-bold shrink-0">
+                                    Hapus
+                                </button>
+                            </div>
+                            <template x-if="couponDiscountAmount > 0">
+                                <div class="flex justify-between text-[11px] font-extrabold text-emerald-700">
+                                    <span x-text="'Kupon ' + appliedPromoCoupon.code"></span>
+                                    <span x-text="'-' + formatRupiah(couponDiscountAmount)"></span>
+                                </div>
+                            </template>
+                            <template x-if="promoMessage && couponDiscountAmount === 0">
+                                <div class="text-[11px] font-semibold text-rose-600" x-text="promoMessage"></div>
+                            </template>
+                        </div>
+
                         <!-- Input Diskon Langsung -->
                         <div class="flex justify-between items-center bg-rose-50/40 border border-rose-100 p-2.5 rounded-xl gap-2 mt-1">
                             <span class="text-xs font-bold text-rose-700 uppercase shrink-0">Diskon (Rp)</span>

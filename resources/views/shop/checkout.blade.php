@@ -181,7 +181,34 @@
                 </template>
                 <div class="co-total">
                     <span>Total barang</span>
-                    <strong x-text="'Rp ' + formatNumber(subtotal)"></strong>
+                    <strong x-text="'Rp ' + formatNumber(finalSubtotal)"></strong>
+                </div>
+
+                {{-- Kupon Promo --}}
+                <div style="margin-top:12px;padding-top:12px;border-top:1px solid #eef2ef;">
+                    <label for="co-coupon" style="display:block;font-size:12px;font-weight:700;color:var(--clr-text-muted);margin-bottom:6px;">Kode Kupon Promo (Opsional)</label>
+                    <div style="display:flex;gap:8px;">
+                        <input id="co-coupon" type="text" x-model="couponInput" @keydown.enter.prevent="applyCoupon()"
+                               placeholder="Contoh: BERKAH10"
+                               style="flex:1;min-width:0;min-height:38px;padding:6px 10px;border:1.5px solid var(--clr-border);border-radius:10px;font-size:13px;font-weight:700;text-transform:uppercase;">
+                        <button type="button" x-show="!appliedCoupon" @click="applyCoupon()" :disabled="couponLoading"
+                                style="padding:0 14px;min-height:38px;border:none;border-radius:10px;background:var(--clr-primary);color:#fff;font-size:12.5px;font-weight:700;">
+                            Pakai
+                        </button>
+                        <button type="button" x-show="appliedCoupon" @click="removeCoupon()"
+                                style="padding:0 14px;min-height:38px;border:1px solid #fecdd3;border-radius:10px;background:#fff1f2;color:#be123c;font-size:12.5px;font-weight:700;">
+                            Hapus
+                        </button>
+                    </div>
+                    <div x-show="promoDiscountTotal > 0" style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#b45309;margin-top:8px;">
+                        <span>Potongan Promo Otomatis</span>
+                        <span x-text="'- Rp ' + formatNumber(promoDiscountTotal)"></span>
+                    </div>
+                    <div x-show="couponDiscount > 0" style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#059669;margin-top:6px;">
+                        <span x-text="'Kupon ' + (appliedCoupon ? appliedCoupon.code : '')"></span>
+                        <span x-text="'- Rp ' + formatNumber(couponDiscount)"></span>
+                    </div>
+                    <div x-show="couponMessage && couponDiscount === 0" x-text="couponMessage" style="font-size:12px;color:#be123c;margin-top:6px;"></div>
                 </div>
                 <p class="co-note">Belum termasuk ongkir. Admin akan menghitung ongkir dan memastikan ketersediaan stok.</p>
 
@@ -211,8 +238,27 @@ document.addEventListener('alpine:init', () => {
             branchList,
             errors: {},
             isSubmitting: false,
+            couponInput: '',
+            couponLoading: false,
+            appliedCoupon: null,
+            couponMessage: '',
             get items() { return window.__cartStore ? window.__cartStore.items : []; },
             get subtotal() { return window.__cartStore ? window.__cartStore.subtotal : 0; },
+            get promoDiscountTotal() { return window.__cartStore ? window.__cartStore.promoDiscountTotal : 0; },
+            get couponDiscount() {
+                if (!this.appliedCoupon) return 0;
+                const base = Math.max(0, this.subtotal - this.promoDiscountTotal);
+                if (base < (this.appliedCoupon.min_purchase || 0)) return 0;
+                if (this.appliedCoupon.discount_type === 'percent') {
+                    let d = Math.round(base * (this.appliedCoupon.discount_value || 0) / 100);
+                    if (this.appliedCoupon.max_discount) d = Math.min(d, this.appliedCoupon.max_discount);
+                    return Math.min(d, base);
+                }
+                return Math.min(this.appliedCoupon.discount_value || 0, base);
+            },
+            get finalSubtotal() {
+                return Math.max(0, this.subtotal - this.promoDiscountTotal - this.couponDiscount);
+            },
             getItemPrice(item) { return window.__cartStore.getItemPrice(item); },
             formatNumber(n) { return new Intl.NumberFormat('id-ID').format(n); },
             form: {
@@ -261,6 +307,38 @@ document.addEventListener('alpine:init', () => {
                 return Object.keys(e).length === 0;
             },
 
+            async applyCoupon() {
+                const code = (this.couponInput || '').trim().toUpperCase();
+                if (!code || this.couponLoading) return;
+                this.couponLoading = true;
+                this.couponMessage = '';
+                try {
+                    const res = await fetch('{{ route("shop.promo.validate") }}', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({ code, subtotal: Math.max(0, this.subtotal - this.promoDiscountTotal) })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.valid) {
+                        this.appliedCoupon = data;
+                        this.couponMessage = data.message || 'Kupon diterapkan.';
+                    } else {
+                        this.appliedCoupon = null;
+                        this.couponMessage = data.message || 'Kode promo tidak valid.';
+                    }
+                } catch (e) {
+                    this.couponMessage = 'Gagal memeriksa kode kupon.';
+                } finally {
+                    this.couponLoading = false;
+                }
+            },
+
+            removeCoupon() {
+                this.appliedCoupon = null;
+                this.couponInput = '';
+                this.couponMessage = '';
+            },
+
             buildMessage(orderCode = null) {
                 const f = this.form;
                 const lines = ['Halo Admin Pusat Kurma, saya ingin memesan:'];
@@ -271,7 +349,13 @@ document.addEventListener('alpine:init', () => {
                     lines.push(`${i + 1}. ${item.name}`);
                     lines.push(`   ${this.qtyLabel(item)} x Rp ${this.formatNumber(price)}/${item.price_unit} = Rp ${this.formatNumber(price * item.qty)}`);
                 });
-                lines.push('', `*Total barang: Rp ${this.formatNumber(this.subtotal)}* (belum termasuk ongkir)`, '');
+                if (this.promoDiscountTotal > 0) {
+                    lines.push('', `Potongan Promo: -Rp ${this.formatNumber(this.promoDiscountTotal)}`);
+                }
+                if (this.couponDiscount > 0 && this.appliedCoupon) {
+                    lines.push(`Kupon (${this.appliedCoupon.code}): -Rp ${this.formatNumber(this.couponDiscount)}`);
+                }
+                lines.push('', `*Total barang: Rp ${this.formatNumber(this.finalSubtotal)}* (belum termasuk ongkir)`, '');
                 lines.push('*DATA PENERIMA*');
                 lines.push(`Nama: ${f.name.trim()}`);
                 lines.push(`WhatsApp: ${f.phone.trim()}`);
@@ -314,6 +398,7 @@ document.addEventListener('alpine:init', () => {
                         },
                         body: JSON.stringify({
                             ...this.form,
+                            promo_code: this.appliedCoupon ? this.appliedCoupon.code : null,
                             items: this.items.map(i => ({ id: i.id, qty: i.qty })),
                         }),
                         signal: controller.signal,

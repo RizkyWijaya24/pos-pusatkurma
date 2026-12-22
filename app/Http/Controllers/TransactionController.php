@@ -816,6 +816,7 @@ class TransactionController extends Controller
         $validated = $request->validate([
             'total_price' => 'required|integer|min:0',
             'discount' => 'nullable|integer|min:0',
+            'promo_code' => 'nullable|string|max:60',
             'payment_method' => 'required|string',
             'customer_name' => 'required_if:payment_method,DP|nullable|string|max:255',
             'customer_phone' => 'nullable|string|max:30',
@@ -881,6 +882,19 @@ class TransactionController extends Controller
                 'success' => false,
                 'message' => 'Nama pemesan wajib diisi untuk metode pembayaran DP.'
             ], 422);
+        }
+
+        $appliedPromoCode = null;
+        if ($request->filled('promo_code')) {
+            $couponCheck = app(\App\Services\PromoService::class)->validateCoupon(
+                (string) $request->input('promo_code'),
+                (int) collect($request->items)->sum(fn ($i) => ((float) $i['qty']) * ((float) $i['price'])),
+                'pos',
+                $cashierBranch
+            );
+            if ($couponCheck['valid']) {
+                $appliedPromoCode = $couponCheck['code'];
+            }
         }
 
         $loyaltyService = app(\App\Services\MemberLoyaltyService::class);
@@ -1071,6 +1085,10 @@ class TransactionController extends Controller
             ], 422);
         } finally {
             $lock->release();
+        }
+
+        if ($appliedPromoCode) {
+            app(\App\Services\PromoService::class)->incrementUsageByCode($appliedPromoCode);
         }
 
         $transaction->load('installments', 'member');
@@ -3150,5 +3168,25 @@ class TransactionController extends Controller
             'message'     => 'Data piutang berhasil dicatat tanpa memotong stok!',
             'transaction' => $transaction
         ]);
+    }
+
+    /**
+     * POST /kasir/promo/validate — Validasi kode promo/kupon untuk keranjang POS Kasir.
+     */
+    public function validateKasirPromo(Request $request)
+    {
+        $request->validate([
+            'code' => 'required|string|max:60',
+            'subtotal' => 'required|integer|min:0',
+        ]);
+
+        $result = app(\App\Services\PromoService::class)->validateCoupon(
+            (string) $request->input('code'),
+            (int) $request->input('subtotal'),
+            'pos',
+            auth()->user()->branch ?? null
+        );
+
+        return response()->json($result, $result['valid'] ? 200 : 422);
     }
 }

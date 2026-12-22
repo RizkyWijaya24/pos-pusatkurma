@@ -46,6 +46,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/transactions', [\App\Http\Controllers\TransactionController::class, 'index'])->name('transactions.index');
         Route::get('/transactions/export', [\App\Http\Controllers\TransactionController::class, 'exportKasir'])->name('transactions.export');
         Route::post('/transactions', [\App\Http\Controllers\TransactionController::class, 'store'])->name('transactions.store');
+        Route::post('/promo/validate', [\App\Http\Controllers\TransactionController::class, 'validateKasirPromo'])->name('promo.validate');
         Route::post('/transactions/{transaction}/installments', [\App\Http\Controllers\TransactionController::class, 'kasirStoreInstallment'])->name('transactions.installment');
         Route::get('/transactions/{transaction}/print', [\App\Http\Controllers\TransactionController::class, 'print'])->name('transactions.print');
 
@@ -166,6 +167,13 @@ Route::middleware('auth')->group(function () {
         Route::post('/coupons', [\App\Http\Controllers\CouponAdminController::class, 'store'])->name('coupons.store');
         Route::put('/coupons/{coupon}', [\App\Http\Controllers\CouponAdminController::class, 'update'])->name('coupons.update');
         Route::delete('/coupons/{coupon}', [\App\Http\Controllers\CouponAdminController::class, 'destroy'])->name('coupons.destroy');
+
+        // ── Promo Terintegrasi (POS & /shop) ──────────────────────
+        Route::get('/promos', [\App\Http\Controllers\PromoController::class, 'index'])->name('promos.index');
+        Route::post('/promos', [\App\Http\Controllers\PromoController::class, 'store'])->name('promos.store');
+        Route::put('/promos/{promo}', [\App\Http\Controllers\PromoController::class, 'update'])->name('promos.update');
+        Route::post('/promos/{promo}/toggle', [\App\Http\Controllers\PromoController::class, 'toggle'])->name('promos.toggle');
+        Route::delete('/promos/{promo}', [\App\Http\Controllers\PromoController::class, 'destroy'])->name('promos.destroy');
 
         // ── Kode Referral ─────────────────────────────────────────
         Route::get('/referrals', [\App\Http\Controllers\ReferralCodeController::class, 'index'])->name('referrals.index');

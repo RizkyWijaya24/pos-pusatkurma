@@ -25,6 +25,7 @@ Route::middleware('shop.enabled')->prefix('shop')->name('shop.')->group(function
 
     // Simpan pesanan WhatsApp ke tabel orders (ringan, tanpa payment gateway)
     Route::post('/checkout', [CatalogController::class, 'storeWhatsappOrder'])->name('checkout.store');
+    Route::post('/promo/validate', [CatalogController::class, 'validateShopPromo'])->name('promo.validate');
 
     // Halaman status pembayaran / sukses order
     Route::get('/order/success/{order}', [CatalogController::class, 'orderSuccess'])->name('order.success');

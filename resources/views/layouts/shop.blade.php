@@ -939,6 +939,7 @@
                             image_path: product.image_path,
                             weight_grams: parseInt(product.weight_grams) || 500,
                             price_tiers: product.price_tiers || null,
+                            promo: product.promo || null,
                             qty: qty
                         });
                     }
@@ -1004,8 +1005,39 @@
                     return price;
                 },
 
+                getItemPromoDiscount(item) {
+                    const p = item.promo;
+                    if (!p) return 0;
+                    const unitPrice = this.getItemPrice(item);
+                    if (p.exclude_wholesale && unitPrice < item.selling_price) return 0;
+                    const qty = parseFloat(item.qty) || 0;
+                    if (qty <= 0 || unitPrice <= 0) return 0;
+
+                    if (p.discount_type === 'buy_x_get_y') {
+                        const buy = Math.max(1, parseInt(p.buy_qty || 2, 10));
+                        const get = Math.max(1, parseInt(p.get_qty || 1, 10));
+                        return Math.floor(qty / (buy + get)) * get * unitPrice;
+                    }
+                    if (p.discount_type === 'percent') {
+                        let perUnit = Math.round(unitPrice * (parseInt(p.discount_value || 0, 10) / 100));
+                        if (p.max_discount) perUnit = Math.min(perUnit, parseInt(p.max_discount, 10));
+                        perUnit = Math.min(perUnit, unitPrice);
+                        return Math.round(perUnit * qty);
+                    }
+                    const perUnitFixed = Math.min(parseInt(p.discount_value || 0, 10), unitPrice);
+                    return Math.round(perUnitFixed * qty);
+                },
+
+                get promoDiscountTotal() {
+                    return this.items.reduce((total, item) => total + this.getItemPromoDiscount(item), 0);
+                },
+
                 get subtotal() {
                     return this.items.reduce((total, item) => total + (this.getItemPrice(item) * item.qty), 0);
+                },
+
+                get netSubtotal() {
+                    return Math.max(0, this.subtotal - this.promoDiscountTotal);
                 },
 
                 formatNumber(num) {
