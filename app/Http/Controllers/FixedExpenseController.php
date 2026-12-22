@@ -56,8 +56,18 @@ class FixedExpenseController extends Controller
             $branchCount
         );
 
+        $operationalExpenses = Schema::hasTable('expenses')
+            ? \App\Models\Expense::whereBetween('created_at', [$now->copy()->startOfMonth(), $now->copy()->endOfMonth()])
+                ->orderByDesc('created_at')
+                ->limit(100)
+                ->get()
+            : collect();
+        $operationalTotalMonth = (float) $operationalExpenses->sum('amount');
+
         return view('owner.fixed-expenses', [
             'tableReady' => $tableReady,
+            'operationalExpenses' => $operationalExpenses,
+            'operationalTotalMonth' => $operationalTotalMonth,
             'expenses' => $expenses,
             'branches' => $branches,
             'categories' => FixedExpense::CATEGORIES,

@@ -160,6 +160,172 @@
         </div>
     </div>
 
+    {{-- Pengeluaran Operasional Insidental (Kertas Print, Plastik, Lakban, dll.) --}}
+    <div class="bg-white dark:bg-dp-800 rounded-3xl border border-slate-100 dark:border-dp-700 shadow-sm overflow-hidden"
+         x-data="{
+             showOpModal: false,
+             opSaving: false,
+             opForm: {
+                 category: 'Perlengkapan Toko',
+                 description: '',
+                 amount: '',
+                 branch: '{{ $branches->first() ?? 'Cabang Rumah' }}',
+                 expense_date: '{{ now('Asia/Jakarta')->format('Y-m-d') }}'
+             },
+             async saveOpExpense() {
+                 if (this.opSaving) return;
+                 if (!this.opForm.description.trim() || !this.opForm.amount || Number(this.opForm.amount) <= 0) {
+                     alert('Keterangan dan nominal wajib diisi.');
+                     return;
+                 }
+                 this.opSaving = true;
+                 try {
+                     const res = await fetch('{{ route('expenses.store') }}', {
+                         method: 'POST',
+                         headers: {
+                             'Content-Type': 'application/json',
+                             'Accept': 'application/json',
+                             'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                         },
+                         body: JSON.stringify(this.opForm)
+                     });
+                     const data = await res.json();
+                     if (res.ok && data.success) {
+                         location.reload();
+                     } else {
+                         alert(data.message || 'Gagal menyimpan pengeluaran.');
+                     }
+                 } catch (e) {
+                     alert('Terjadi kesalahan jaringan.');
+                 } finally {
+                     this.opSaving = false;
+                 }
+             },
+             async deleteOpExpense(id) {
+                 if (!confirm('Hapus pengeluaran operasional ini?')) return;
+                 try {
+                     const res = await fetch('/expenses/' + id, {
+                         method: 'DELETE',
+                         headers: {
+                             'Accept': 'application/json',
+                             'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                         }
+                     });
+                     const data = await res.json();
+                     if (res.ok && data.success) {
+                         location.reload();
+                     } else {
+                         alert(data.message || 'Gagal menghapus pengeluaran.');
+                     }
+                 } catch (e) {
+                     alert('Terjadi kesalahan jaringan.');
+                 }
+             }
+         }">
+        <div class="p-5 border-b border-slate-100 dark:border-dp-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+                <h2 class="text-base font-extrabold text-slate-800 dark:text-purple-100">
+                    Pengeluaran Operasional Harian / Insidental (Bulan Ini)
+                </h2>
+                <p class="text-xs text-slate-400 font-medium mt-0.5">
+                    Catat pengeluaran seperti beli kertas print, plastik, lakban, bensin, dll. Otomatis memotong Profit Bersih di Dashboard &amp; Laporan Bulanan.
+                    Total bulan ini: <strong class="text-rose-600">Rp {{ number_format($operationalTotalMonth ?? 0, 0, ',', '.') }}</strong>
+                </p>
+            </div>
+            <button type="button"
+                    @click="showOpModal = true"
+                    class="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-extrabold text-xs uppercase tracking-wider shadow-sm transition shrink-0">
+                + Catat Pengeluaran Operasional
+            </button>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-slate-50/70 dark:bg-dp-900/40 text-[11px] font-extrabold text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-dp-700">
+                        <th class="px-5 py-3">Tanggal</th>
+                        <th class="px-4 py-3">Kategori</th>
+                        <th class="px-4 py-3">Keterangan</th>
+                        <th class="px-4 py-3">Cabang</th>
+                        <th class="px-4 py-3 text-right">Nominal</th>
+                        <th class="px-4 py-3 text-center">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 dark:divide-dp-700 text-sm">
+                    @forelse($operationalExpenses as $op)
+                        <tr class="hover:bg-slate-50/60 dark:hover:bg-dp-700/30">
+                            <td class="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">{{ $op->created_at->format('d M Y, H:i') }}</td>
+                            <td class="px-4 py-3 text-xs font-bold text-emerald-700">{{ $op->category }}</td>
+                            <td class="px-4 py-3 text-xs font-semibold text-slate-700 dark:text-purple-100">{{ $op->description }}</td>
+                            <td class="px-4 py-3 text-xs text-slate-500">{{ $op->branch }}</td>
+                            <td class="px-4 py-3 text-xs font-extrabold text-rose-600 text-right whitespace-nowrap">Rp {{ number_format($op->amount, 0, ',', '.') }}</td>
+                            <td class="px-4 py-3 text-center">
+                                <button type="button" @click="deleteOpExpense({{ $op->id }})" class="text-xs font-bold text-rose-500 hover:text-rose-700">Hapus</button>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="6" class="px-5 py-8 text-center text-xs text-slate-400 font-medium">
+                                Belum ada pengeluaran operasional insidental tercatat bulan ini.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        {{-- Modal Input Pengeluaran Operasional --}}
+        <div x-show="showOpModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75 backdrop-blur-sm" style="display: none;">
+            <div class="bg-white dark:bg-dp-800 rounded-3xl p-6 w-full max-w-md border border-slate-100 dark:border-dp-700 shadow-2xl space-y-4" @click.away="showOpModal = false">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <h3 class="font-extrabold text-slate-800 dark:text-purple-100 text-base">Catat Pengeluaran Operasional</h3>
+                    <button type="button" @click="showOpModal = false" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+                </div>
+                <div class="space-y-3 text-sm">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Kategori</label>
+                        <select x-model="opForm.category" class="w-full border-slate-200 rounded-xl text-sm font-bold">
+                            <option value="Perlengkapan Toko">Perlengkapan Toko (Kertas Print, Plastik, Lakban)</option>
+                            <option value="Transportasi & Kurir">Transportasi &amp; Kurir</option>
+                            <option value="Konsumsi & Lainnya">Konsumsi &amp; Lainnya</option>
+                            <option value="Perawatan & Servis">Perawatan &amp; Servis</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Keterangan *</label>
+                        <input type="text" x-model="opForm.description" placeholder="Contoh: Beli kertas print thermal 5 roll" class="w-full border-slate-200 rounded-xl text-sm font-bold">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Nominal (Rp) *</label>
+                            <input type="number" min="1" x-model="opForm.amount" placeholder="50000" class="w-full border-slate-200 rounded-xl text-sm font-extrabold">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Tanggal</label>
+                            <input type="date" x-model="opForm.expense_date" class="w-full border-slate-200 rounded-xl text-sm font-bold">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Cabang</label>
+                        <select x-model="opForm.branch" class="w-full border-slate-200 rounded-xl text-sm font-bold">
+                            @foreach($branches as $b)
+                                <option value="{{ $b }}">{{ $b }}</option>
+                            @endforeach
+                            <option value="Pusat">Pusat</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="flex gap-3 pt-2">
+                    <button type="button" @click="showOpModal = false" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase">Batal</button>
+                    <button type="button" @click="saveOpExpense()" :disabled="opSaving" class="flex-1 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-xl font-extrabold text-xs uppercase">
+                        <span x-show="!opSaving">Simpan</span>
+                        <span x-show="opSaving">Menyimpan...</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     {{-- Create / Edit Modal --}}
     <div x-show="showModal"
          x-cloak
