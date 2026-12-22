@@ -174,6 +174,17 @@
                 @endforeach
             </select>
 
+            {{-- Filter Aktif di Shop --}}
+            <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-dp-700 bg-slate-50 dark:bg-dp-900 cursor-pointer shrink-0">
+                <input type="checkbox"
+                       name="shop_only"
+                       value="1"
+                       {{ !empty($shopOnly) ? 'checked' : '' }}
+                       onchange="document.getElementById('filter-form').submit()"
+                       class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                <span class="text-xs font-bold text-slate-700 dark:text-purple-200 whitespace-nowrap">Hanya Aktif di Shop</span>
+            </label>
+
             {{-- Search --}}
             <div class="relative w-full md:flex-1 md:max-w-sm">
                 <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">

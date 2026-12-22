@@ -388,8 +388,13 @@ class ProductController extends Controller
         $search   = $request->input('search', '');
         $filter   = $request->input('filter', 'no_photo'); // all | no_photo | has_photo
         $category = $request->input('category', '');
+        $shopOnly = $request->boolean('shop_only');
 
         $query = Product::query();
+
+        if ($shopOnly) {
+            $query->where('is_active', true)->where('is_active_in_shop', true);
+        }
 
         if ($filter === 'no_photo') {
             $query->where(function ($q) {
@@ -413,7 +418,7 @@ class ProductController extends Controller
         $products   = $query->orderBy('name')->paginate(16)->withQueryString();
         $categories = \App\Models\Category::select('id', 'name')->get();
 
-        return view('admin.fast-upload-photos', compact('products', 'categories', 'search', 'filter', 'category'));
+        return view('admin.fast-upload-photos', compact('products', 'categories', 'search', 'filter', 'category', 'shopOnly'));
     }
 
     /**
