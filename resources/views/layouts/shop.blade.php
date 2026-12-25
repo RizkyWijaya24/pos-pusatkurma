@@ -883,6 +883,19 @@
             background: rgba(6,95,70,.08);
             color: var(--clr-primary);
         }
+        .cart-savings-banner {
+            margin-bottom: 10px;
+            padding: 8px 12px;
+            border-radius: 10px;
+            background: #ecfdf5;
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            color: #065f46;
+            font-size: 12.5px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
     </style>
 
     <!-- Alpine.js Cart Store (must be defined BEFORE Alpine initializes) -->
@@ -1030,6 +1043,22 @@
 
                 get promoDiscountTotal() {
                     return this.items.reduce((total, item) => total + this.getItemPromoDiscount(item), 0);
+                },
+
+                get tierDiscountTotal() {
+                    return this.items.reduce((total, item) => {
+                        const base = Number(item.selling_price) || 0;
+                        const active = Number(this.getItemPrice(item)) || 0;
+                        const qty = parseFloat(item.qty) || 0;
+                        if (active < base && qty > 0) {
+                            return total + Math.round((base - active) * qty);
+                        }
+                        return total;
+                    }, 0);
+                },
+
+                get totalSavings() {
+                    return this.tierDiscountTotal + this.promoDiscountTotal;
                 },
 
                 get subtotal() {
@@ -1336,9 +1365,18 @@
 
         <!-- Footer -->
         <div class="cart-footer" x-show="items.length > 0">
+            <div class="cart-savings-banner" x-show="totalSavings > 0" style="display: none;">
+                <i class="fa-solid fa-tag" style="color:#d97706;" aria-hidden="true"></i>
+                <span>Anda hemat <strong x-text="'Rp ' + formatNumber(totalSavings)"></strong> di pesanan ini</span>
+            </div>
             <div class="cart-total-row">
                 <span class="cart-total-label">Subtotal</span>
-                <span class="cart-total-val" x-text="'Rp ' + formatNumber(subtotal)"></span>
+                <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+                    <span x-show="promoDiscountTotal > 0"
+                          x-text="'Rp ' + formatNumber(subtotal)"
+                          style="display:none;font-size:13px;color:#94a3b8;text-decoration:line-through;font-variant-numeric:tabular-nums;"></span>
+                    <span class="cart-total-val" x-text="'Rp ' + formatNumber(netSubtotal)"></span>
+                </div>
             </div>
             <a href="{{ route('shop.checkout') }}" class="cart-checkout-btn" style="text-align: center; text-decoration: none; background: linear-gradient(135deg, var(--clr-primary), var(--clr-primary-light)); box-shadow: 0 4px 14px rgba(6,95,70,.25);">
                 <i class="fa-solid fa-credit-card"></i>

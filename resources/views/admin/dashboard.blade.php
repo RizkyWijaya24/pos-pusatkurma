@@ -4162,6 +4162,34 @@
                     </button>
                 </form>
             </div>
+
+            <!-- Akses Cepat Banner Promo & Kupon Shop -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <a href="{{ route('admin.banners.index') }}" class="bg-white dark:bg-dp-900 border border-slate-200 dark:border-dp-700 hover:border-emerald-400 rounded-2xl p-4 shadow-sm flex items-center justify-between gap-4 transition-all group">
+                    <div class="flex items-center gap-3.5">
+                        <div class="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"/></svg>
+                        </div>
+                        <div>
+                            <div class="font-bold text-sm text-slate-800 dark:text-slate-100 group-hover:text-emerald-700 transition-colors">Kelola Banner Promo Shop</div>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Unggah poster Canva atau buat banner editorial kampanye di bagian atas katalog.</p>
+                        </div>
+                    </div>
+                    <span class="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold shrink-0">Buka</span>
+                </a>
+                <a href="{{ route('admin.promos.index') }}" class="bg-white dark:bg-dp-900 border border-slate-200 dark:border-dp-700 hover:border-amber-400 rounded-2xl p-4 shadow-sm flex items-center justify-between gap-4 transition-all group">
+                    <div class="flex items-center gap-3.5">
+                        <div class="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 005.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 009.568 3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M6 6h.008v.008H6V6z"/></svg>
+                        </div>
+                        <div>
+                            <div class="font-bold text-sm text-slate-800 dark:text-slate-100 group-hover:text-amber-700 transition-colors">Kelola Promo &amp; Kupon</div>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Atur diskon produk, Buy 2 Get 1, dan kupon yang otomatis tampil di jalur Promo Hari Ini.</p>
+                        </div>
+                    </div>
+                    <span class="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-xs font-bold shrink-0">Buka</span>
+                </a>
+            </div>
             @php
                 $shopPreviewInit = [
                     'name' => $settings['shop_name'] ?? 'Pusat Kurma',

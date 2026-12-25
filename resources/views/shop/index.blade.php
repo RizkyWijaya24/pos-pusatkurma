@@ -136,36 +136,76 @@
         flex-wrap: wrap;
     }
 
-    /* Compact Hero Stats Card */
-    .hero-stats-panel {
+    /* Physical Store Identity Card inside Hero */
+    .hero-store-panel {
         background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(251, 191, 36, 0.28);
+        border: 1px solid rgba(251, 191, 36, 0.3);
         border-radius: 18px;
-        padding: 18px;
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        padding: 18px 20px;
+        display: flex;
+        flex-direction: column;
         gap: 12px;
-        backdrop-filter: blur(8px);
     }
-    .hero-stat-item {
-        padding: 6px 8px;
-        border-right: 1px solid rgba(255, 255, 255, 0.14);
-    }
-    .hero-stat-item:last-child {
-        border-right: none;
-    }
-    .hero-stat-val {
-        font-size: clamp(20px, 2.2vw, 28px);
-        font-weight: 800;
+    .hero-store-status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 700;
         color: var(--cat-gold-400);
-        line-height: 1.15;
-        font-variant-numeric: tabular-nums;
     }
-    .hero-stat-lbl {
-        font-size: 12px;
-        color: rgba(255, 255, 255, 0.8);
-        margin-top: 4px;
-        line-height: 1.3;
+    .hero-store-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #34d399;
+        flex-shrink: 0;
+    }
+    .hero-store-branches {
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: rgba(255, 255, 255, 0.9);
+    }
+    .hero-store-hours {
+        font-size: 12.5px;
+        color: rgba(255, 255, 255, 0.74);
+        display: flex;
+        align-items: center;
+        gap: 7px;
+    }
+    .hero-store-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .hero-store-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        font-size: 12.5px;
+        font-weight: 700;
+        text-decoration: none;
+        transition: var(--transition);
+    }
+    .hero-store-link--gold {
+        background: var(--cat-gold-600);
+        color: #ffffff;
+    }
+    .hero-store-link--gold:hover {
+        background: var(--cat-gold-700);
+    }
+    .hero-store-link--outline {
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        color: #ffffff;
+    }
+    .hero-store-link--outline:hover {
+        background: rgba(255, 255, 255, 0.18);
     }
 
     /* ─── 2. Control Bar (Branch Switcher + Mode Toggle + Filters) ─── */
@@ -349,6 +389,38 @@
         color: #ffffff;
         box-shadow: 0 3px 10px rgba(6, 95, 70, 0.2);
     }
+    .cat-chip-btn--promo {
+        border-color: rgba(225, 29, 72, 0.35);
+        background: #fff1f2;
+        color: #be123c;
+        gap: 6px;
+    }
+    .cat-chip-btn--promo:hover {
+        border-color: #be123c;
+        color: #9f1239;
+    }
+    .cat-chip-btn--promo.is-active {
+        background: #be123c;
+        border-color: #be123c;
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(190, 18, 60, 0.24);
+    }
+    .cat-chip-btn--grosir {
+        border-color: rgba(217, 119, 6, 0.4);
+        background: var(--cat-gold-50);
+        color: #92400e;
+        gap: 6px;
+    }
+    .cat-chip-btn--grosir:hover {
+        border-color: var(--cat-gold-700);
+        color: #78350f;
+    }
+    .cat-chip-btn--grosir.is-active {
+        background: var(--cat-gold-700);
+        border-color: var(--cat-gold-700);
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(180, 83, 9, 0.24);
+    }
 
     .sort-pill-wrap {
         display: flex;
@@ -381,72 +453,246 @@
         box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
     }
 
-    /* ─── 3. Promo Slider (Preserved) ─── */
+    /* ─── 3. Banner Kampanye Slider (Mode Editorial Split & Full Poster Tajam) ─── */
     .promo-slider-section {
         max-width: 1280px;
-        margin: 24px auto 0;
+        margin: 18px auto 0;
         padding: 0 16px;
     }
     .promo-slider-inner {
         position: relative;
-        border-radius: var(--radius-lg);
+        border-radius: 18px;
         overflow: hidden;
-        box-shadow: var(--shadow-md);
-        border: 1px solid rgba(6, 95, 70, 0.1);
+        box-shadow: 0 10px 28px rgba(2, 44, 34, 0.08);
+        border: 1px solid rgba(6, 95, 70, 0.12);
         background: #fff;
     }
-    .promo-slider-header {
+    .promo-dots-float {
+        position: absolute;
+        bottom: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 12;
         display: flex;
+        gap: 6px;
         align-items: center;
-        justify-content: space-between;
-        padding: 12px 18px;
-        background: var(--cat-emerald-50);
-        border-bottom: 1px solid rgba(6, 95, 70, 0.1);
+        padding: 5px 10px;
+        border-radius: 99px;
+        background: rgba(2, 44, 34, 0.45);
     }
-    .promo-slider-title {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 13px;
-        font-weight: 700;
-        color: var(--cat-emerald-800);
-    }
-    .promo-slider-dots { display: flex; gap: 6px; align-items: center; }
     .promo-dot {
         width: 8px; height: 8px; border-radius: 50%;
-        background: rgba(6, 95, 70, .2); cursor: pointer; transition: var(--transition); border: none; padding: 0;
+        background: rgba(255, 255, 255, .45); cursor: pointer; transition: var(--transition); border: none; padding: 0;
     }
-    .promo-dot.active { width: 20px; border-radius: 4px; background: var(--cat-emerald-800); }
-    .promo-track-wrap { overflow: hidden; }
+    .promo-dot.active { width: 22px; border-radius: 4px; background: var(--cat-gold-400); }
+    .promo-track-wrap { overflow: hidden; position: relative; }
     .promo-track { display: flex; transition: transform .5s cubic-bezier(.4,0,.2,1); }
     .promo-slide {
-        min-width: 100%; position: relative; aspect-ratio: 16/5;
-        display: flex; align-items: center; overflow: hidden;
+        min-width: 100%;
+        position: relative;
+        display: flex;
+        align-items: stretch;
+        overflow: hidden;
+    }
+    .promo-slide--poster {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 6;
+        background: #f1f5f2;
+    }
+    .promo-poster-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+    .promo-slide--editorial {
+        min-height: 230px;
     }
     .promo-slide-bg { position: absolute; inset: 0; }
-    .promo-slide-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .35; }
-    .promo-slide-content { position: relative; z-index: 2; padding: 28px 44px; color: #fff; }
+    .promo-editorial-grid {
+        position: relative;
+        z-index: 2;
+        width: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr);
+        gap: 28px;
+        align-items: center;
+        padding: 28px 54px 36px;
+        color: #fff;
+    }
+    .promo-editorial-grid--no-img {
+        grid-template-columns: 1fr;
+    }
+    .promo-editorial-photo {
+        border-radius: 14px;
+        overflow: hidden;
+        aspect-ratio: 16 / 10;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        box-shadow: 0 12px 26px rgba(2, 44, 34, 0.28);
+        background: rgba(255, 255, 255, 0.08);
+    }
+    .promo-editorial-photo img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
     .promo-slide-badge {
         display: inline-flex; align-items: center; gap: 5px;
-        background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.3);
-        border-radius: 99px; padding: 4px 12px; font-size: 11px; font-weight: 700; margin-bottom: 10px;
+        background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28);
+        border-radius: 99px; padding: 4px 12px; font-size: 11.5px; font-weight: 700; margin-bottom: 10px;
     }
     .promo-slide-title {
-        font-family: var(--font-heading); font-size: clamp(20px, 2.8vw, 34px);
+        font-family: var(--font-heading); font-size: clamp(20px, 2.7vw, 32px);
         font-weight: 700; line-height: 1.2; margin-bottom: 8px;
     }
-    .promo-slide-subtitle { font-size: clamp(13px, 1.4vw, 15px); opacity: .9; margin-bottom: 16px; max-width: 480px; }
+    .promo-slide-subtitle { font-size: clamp(13px, 1.4vw, 15px); opacity: .92; margin-bottom: 16px; max-width: 520px; line-height: 1.55; }
     .promo-slide-btn {
         display: inline-flex; align-items: center; gap: 7px; padding: 9px 20px;
         border-radius: 99px; background: #fff; font-size: 13px; font-weight: 700; text-decoration: none;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+        transition: transform 0.2s ease;
     }
+    .promo-slide-btn:hover { transform: translateY(-1px); }
     .promo-nav-btn {
         position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px;
-        border-radius: 50%; background: rgba(255,255,255,.25); border: 1px solid rgba(255,255,255,.35);
+        border-radius: 50%; background: rgba(2, 44, 34, 0.42); border: 1px solid rgba(255,255,255,.35);
         color: #fff; display: flex; align-items: center; justify-content: center; z-index: 10;
+        transition: background 0.2s ease;
     }
+    .promo-nav-btn:hover { background: rgba(2, 44, 34, 0.7); }
     .promo-nav-prev { left: 12px; }
     .promo-nav-next { right: 12px; }
+    .promo-counter-pill {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        z-index: 12;
+        padding: 4px 10px;
+        border-radius: 99px;
+        background: rgba(2, 44, 34, 0.52);
+        color: #ffffff;
+        font-size: 11.5px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+    }
+
+    /* ─── 3b. AOV Booster Strip (2 Kartu Kontekstual Hampers & Grosir) ─── */
+    .aov-strip-section {
+        max-width: 1280px;
+        margin: 18px auto 0;
+        padding: 0 16px;
+    }
+    .aov-strip-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+    }
+    .aov-card {
+        border-radius: 18px;
+        padding: 24px 26px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 16px;
+        position: relative;
+        overflow: hidden;
+    }
+    .aov-card--hampers {
+        background: linear-gradient(135deg, var(--cat-emerald-950) 0%, var(--cat-emerald-800) 100%);
+        color: #ffffff;
+        border: 1px solid rgba(251, 191, 36, 0.35);
+    }
+    .aov-card--grosir {
+        background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+        color: var(--cat-ink);
+        border: 1px solid rgba(217, 119, 6, 0.35);
+    }
+    .aov-card-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 4px 11px;
+        border-radius: 99px;
+        width: fit-content;
+        margin-bottom: 8px;
+    }
+    .aov-card--hampers .aov-card-tag {
+        background: rgba(251, 191, 36, 0.16);
+        color: var(--cat-gold-400);
+        border: 1px solid rgba(251, 191, 36, 0.3);
+    }
+    .aov-card--grosir .aov-card-tag {
+        background: rgba(180, 83, 9, 0.12);
+        color: #92400e;
+        border: 1px solid rgba(180, 83, 9, 0.2);
+    }
+    .aov-card-title {
+        font-family: var(--font-heading);
+        font-size: clamp(19px, 2vw, 24px);
+        font-weight: 700;
+        line-height: 1.25;
+        margin-bottom: 6px;
+    }
+    .aov-card-desc {
+        font-size: 13.5px;
+        line-height: 1.55;
+        opacity: 0.88;
+        max-width: 48ch;
+    }
+    .aov-card-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .aov-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 10px 18px;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 700;
+        text-decoration: none;
+        border: 1px solid transparent;
+        transition: var(--transition);
+    }
+    .aov-btn--gold {
+        background: var(--cat-gold-600);
+        color: #ffffff;
+    }
+    .aov-btn--gold:hover { background: var(--cat-gold-700); }
+    .aov-btn--emerald {
+        background: var(--cat-emerald-800);
+        color: #ffffff;
+    }
+    .aov-btn--emerald:hover { background: var(--cat-emerald-950); }
+    .aov-btn--wa-outline {
+        background: #ffffff;
+        color: #15803d;
+        border-color: rgba(22, 163, 74, 0.35);
+    }
+    .aov-btn--wa-outline:hover { background: #ecfdf5; }
+
+    /* Promo Spotlight Section Accent */
+    .promo-spotlight-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 99px;
+        background: #fff1f2;
+        color: #be123c;
+        border: 1px solid rgba(225, 29, 72, 0.25);
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 6px;
+    }
 
     /* ─── 4. Catalog & Featured Sections ─── */
     .catalog-section {
@@ -766,6 +1012,7 @@
         font-size: 11.5px;
         font-weight: 600;
         color: var(--cat-emerald-600);
+        text-transform: capitalize;
     }
     .catalog-card-title {
         font-size: 15px;
@@ -955,7 +1202,85 @@
         cursor: not-allowed;
     }
 
-    /* Empty State & Toast */
+    /* Empty State & Pagination */
+    .catalog-pagination {
+        margin-top: 28px;
+        padding-top: 18px;
+        border-top: 1px solid var(--cat-border);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+    }
+    .catalog-pagination-info {
+        font-size: 13px;
+        color: var(--cat-muted);
+        font-variant-numeric: tabular-nums;
+    }
+    .catalog-pagination-info strong {
+        color: var(--cat-emerald-900);
+    }
+    .catalog-pagination-nav {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+    .page-btn {
+        min-width: 38px;
+        height: 38px;
+        padding: 0 12px;
+        border-radius: 10px;
+        border: 1px solid var(--cat-border);
+        background: #ffffff;
+        color: var(--cat-ink);
+        font-size: 13px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        font-variant-numeric: tabular-nums;
+        transition: var(--transition);
+        cursor: pointer;
+    }
+    .page-btn:hover:not(:disabled) {
+        border-color: var(--cat-emerald-600);
+        color: var(--cat-emerald-800);
+        background: var(--cat-emerald-50);
+    }
+    .page-btn.is-active {
+        background: var(--cat-emerald-800);
+        border-color: var(--cat-emerald-800);
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(6, 95, 70, 0.22);
+    }
+    .page-btn:disabled {
+        opacity: 0.42;
+        cursor: not-allowed;
+        background: #f5f7f6;
+    }
+    .page-ellipsis {
+        min-width: 28px;
+        text-align: center;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--cat-muted);
+        user-select: none;
+    }
+    @media (max-width: 640px) {
+        .page-btn-label {
+            display: none;
+        }
+        .page-btn {
+            min-width: 36px;
+            height: 36px;
+            padding: 0 10px;
+            font-size: 12.5px;
+        }
+    }
+
     .catalog-empty-state {
         background: #fff;
         border: 1px solid var(--cat-border);
@@ -1011,12 +1336,31 @@
         }
         .sort-pill-wrap::-webkit-scrollbar { display: none; }
     }
+    @media (max-width: 768px) {
+        .aov-strip-grid {
+            grid-template-columns: 1fr;
+            gap: 12px;
+        }
+        .aov-card {
+            padding: 18px;
+        }
+        .promo-editorial-grid {
+            grid-template-columns: 1fr;
+            padding: 20px 18px 36px;
+            gap: 14px;
+        }
+        .promo-editorial-photo {
+            aspect-ratio: 16 / 9;
+            max-height: 180px;
+        }
+    }
     @media (max-width: 640px) {
         .catalog-hero {
-            padding: 26px 14px 28px;
+            padding: 24px 14px 26px;
         }
-        .hero-stats-panel {
-            padding: 12px;
+        .hero-store-panel {
+            padding: 14px 15px;
+            gap: 10px;
         }
         .catalog-controls-bar {
             top: 58px;
@@ -1041,8 +1385,13 @@
             padding: 8px 8px;
             font-size: 12.5px;
         }
-        .promo-slide { aspect-ratio: 16/7; }
-        .promo-slide-content { padding: 18px 20px; }
+        .promo-slider-section {
+            padding: 0 12px;
+            margin-top: 14px;
+        }
+        .promo-slide--poster { aspect-ratio: 16 / 8; }
+        .promo-nav-btn { width: 30px; height: 30px; font-size: 12px; }
+        .aov-strip-section { padding: 0 12px; }
         .catalog-section {
             padding: 22px 12px 10px;
         }
@@ -1265,6 +1614,13 @@
         .trust-icon { width: 30px; height: 30px; font-size: 13px; }
         .branch-grid { grid-template-columns: 1fr; }
     }
+    @media (prefers-reduced-motion: reduce) {
+        .promo-track,
+        .catalog-card,
+        .catalog-card-img {
+            transition: none !important;
+        }
+    }
 </style>
 @endpush
 
@@ -1327,22 +1683,114 @@
                 </div>
             </div>
 
-            <div class="hero-stats-panel" aria-label="Ringkasan katalog">
-                <div class="hero-stat-item">
-                    <div class="hero-stat-val">{{ $totalCatalogCount }}</div>
-                    <div class="hero-stat-lbl">Produk Aktif</div>
+            <div class="hero-store-panel" aria-label="Informasi toko fisik Pusat Kurma Cianjur">
+                <div class="hero-store-status">
+                    <span class="hero-store-dot" aria-hidden="true"></span>
+                    <span>Toko Fisik &amp; Pengiriman Harian</span>
                 </div>
-                <div class="hero-stat-item">
-                    <div class="hero-stat-val">{{ $categories->count() }}</div>
-                    <div class="hero-stat-lbl">Kategori Pilihan</div>
+                <div class="hero-store-branches">
+                    Melayani ambil langsung di <strong>Cianjur Kota Muka</strong> &amp; <strong>Ciranjang</strong>, serta kirim ke seluruh Indonesia.
                 </div>
-                <div class="hero-stat-item">
-                    <div class="hero-stat-val">2</div>
-                    <div class="hero-stat-lbl">Cabang Cianjur</div>
+                <div class="hero-store-hours">
+                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                    <span>{{ $shop_settings['shop_operational_hours'] ?? 'Senin–Sabtu: 08.00–17.00' }}</span>
+                </div>
+                <div class="hero-store-actions">
+                    <a href="{{ route('shop.hampers') }}" class="hero-store-link hero-store-link--gold">
+                        <i class="fa-solid fa-gift" aria-hidden="true"></i>
+                        <span>Rakit Hampers</span>
+                    </a>
+                    <a href="https://wa.me/{{ $whatsappNumber }}?text={{ urlencode('Halo Admin Pusat Kurma Cianjur, saya ingin konsultasi pesanan grosir / oleh-oleh haji.') }}"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       class="hero-store-link hero-store-link--outline">
+                        <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+                        <span>Tanya Grosir</span>
+                    </a>
                 </div>
             </div>
         </div>
     </section>
+
+    {{-- ══════════════════ BANNER KAMPANYE SLIDER (LANGSUNG DI BAWAH HERO) ══════════════════ --}}
+    @if(isset($banners) && $banners->isNotEmpty())
+        <section class="promo-slider-section" id="promo-slider-section" x-show="!isFiltering" aria-label="Banner kampanye promo">
+            <div class="promo-slider-inner">
+                <div class="promo-track-wrap">
+                    <div class="promo-track" id="promo-track">
+                        @foreach($banners as $banner)
+                            @php
+                                $isPosterMode = ($banner->bg_from === 'poster' && !empty($banner->image_path));
+                                $targetUrl = $banner->button_url ?: '/shop';
+                            @endphp
+
+                            @if($isPosterMode)
+                                <div class="promo-slide">
+                                    <a href="{{ $targetUrl }}" class="promo-slide--poster" aria-label="{{ $banner->title }}">
+                                        <img src="/storage/{{ $banner->image_path }}"
+                                             alt="{{ $banner->title }}"
+                                             class="promo-poster-img"
+                                             loading="{{ $loop->first ? 'eager' : 'lazy' }}">
+                                    </a>
+                                </div>
+                            @else
+                                <div class="promo-slide promo-slide--editorial">
+                                    <div class="promo-slide-bg" style="background: linear-gradient(135deg, {{ ($banner->bg_from && $banner->bg_from !== 'poster') ? $banner->bg_from : '#065f46' }} 0%, {{ ($banner->bg_to && $banner->bg_to !== 'poster') ? $banner->bg_to : '#047857' }} 100%);"></div>
+                                    <div class="promo-editorial-grid {{ $banner->image_path ? '' : 'promo-editorial-grid--no-img' }}">
+                                        <div>
+                                            @if($banner->badge_text)
+                                                <div class="promo-slide-badge">
+                                                    <i class="fa-solid fa-tag" aria-hidden="true"></i>
+                                                    <span>{{ $banner->badge_text }}</span>
+                                                </div>
+                                            @endif
+                                            <div class="promo-slide-title">{!! nl2br(e($banner->title)) !!}</div>
+                                            @if($banner->subtitle)
+                                                <div class="promo-slide-subtitle">{{ $banner->subtitle }}</div>
+                                            @endif
+                                            @if($banner->button_text && $targetUrl)
+                                                <a href="{{ $targetUrl }}"
+                                                   class="promo-slide-btn"
+                                                   style="color: {{ ($banner->bg_from && $banner->bg_from !== 'poster') ? $banner->bg_from : '#065f46' }};">
+                                                    <span>{{ $banner->button_text }}</span>
+                                                    <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                                                </a>
+                                            @endif
+                                        </div>
+                                        @if($banner->image_path)
+                                            <div class="promo-editorial-photo">
+                                                <img src="/storage/{{ $banner->image_path }}"
+                                                     alt="{{ $banner->title }}"
+                                                     loading="{{ $loop->first ? 'eager' : 'lazy' }}">
+                                            </div>
+                                        @endif
+                                    </div>
+                                </div>
+                            @endif
+                        @endforeach
+                    </div>
+
+                    @if($banners->count() > 1)
+                        <div class="promo-counter-pill" id="promo-slide-counter" aria-live="polite">1 / {{ $banners->count() }}</div>
+                        <button type="button" class="promo-nav-btn promo-nav-prev" onclick="prevSlide()" aria-label="Slide sebelumnya">
+                            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="promo-nav-btn promo-nav-next" onclick="nextSlide()" aria-label="Slide berikutnya">
+                            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+                        </button>
+                        <div class="promo-dots-float" id="promo-dots">
+                            @foreach($banners as $i => $b)
+                                <button type="button"
+                                        class="promo-dot {{ $i === 0 ? 'active' : '' }}"
+                                        onclick="gotoSlide({{ $i }})"
+                                        aria-label="Slide {{ $i + 1 }}"></button>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+            </div>
+        </section>
+    @endif
 
     {{-- ══════════════════ TRUST & VALUE STRIP ══════════════════ --}}
     @php
@@ -1405,7 +1853,7 @@
                 <span>Status stok adalah gabungan semua cabang. Pilihan ambil di toko atau kirim kurir diisi saat checkout.</span>
             </div>
 
-            <div class="sticky-search-row">
+            <div class="sticky-search-row" x-show="showStickySearch" x-transition.opacity.duration.150ms style="display: none;">
                 <i class="fa-solid fa-magnifying-glass" style="color: var(--cat-emerald-800); font-size: 13px;" aria-hidden="true"></i>
                 <input type="search"
                        class="sticky-search-input"
@@ -1422,23 +1870,43 @@
                 </button>
             </div>
 
-            {{-- Row 2: Horizontal Category Chips + Sort Pills --}}
+            {{-- Row 2: Horizontal Category Chips + Smart Filters + Sort Pills --}}
             <div class="controls-filter-row">
                 <div class="filter-scroll-track" role="tablist" aria-label="Filter kategori">
                     <button type="button"
                             class="cat-chip-btn"
-                            :class="activeCategory === '' ? 'is-active' : ''"
-                            @click="activeCategory = ''"
+                            :class="activeCategory === '' && specialFilter === '' ? 'is-active' : ''"
+                            @click="activeCategory = ''; specialFilter = ''"
                             id="filter-all">
                         Semua ({{ $totalCatalogCount }})
+                    </button>
+                    <button type="button"
+                            class="cat-chip-btn cat-chip-btn--promo"
+                            x-show="promoProducts.length > 0"
+                            :class="specialFilter === 'promo' ? 'is-active' : ''"
+                            @click="specialFilter = specialFilter === 'promo' ? '' : 'promo'; activeCategory = ''"
+                            style="display: none;"
+                            id="filter-special-promo">
+                        <i class="fa-solid fa-tag" aria-hidden="true"></i>
+                        <span>Sedang Promo (<span x-text="promoProducts.length"></span>)</span>
+                    </button>
+                    <button type="button"
+                            class="cat-chip-btn cat-chip-btn--grosir"
+                            x-show="wholesaleProductsCount > 0"
+                            :class="specialFilter === 'grosir' ? 'is-active' : ''"
+                            @click="specialFilter = specialFilter === 'grosir' ? '' : 'grosir'; activeCategory = ''"
+                            style="display: none;"
+                            id="filter-special-grosir">
+                        <i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i>
+                        <span>Harga Grosir</span>
                     </button>
                     @foreach($categories as $cat)
                         <button type="button"
                                 class="cat-chip-btn"
-                                :class="activeCategory === {{ json_encode($cat) }} ? 'is-active' : ''"
-                                @click="activeCategory = {{ json_encode($cat) }}"
+                                :class="activeCategory === {{ json_encode($cat) }} && specialFilter === '' ? 'is-active' : ''"
+                                @click="activeCategory = {{ json_encode($cat) }}; specialFilter = ''"
                                 id="filter-cat-{{ Str::slug($cat) }}">
-                            {{ $cat }}
+                            {{ \Illuminate\Support\Str::title($cat) }}
                         </button>
                     @endforeach
                 </div>
@@ -1474,74 +1942,43 @@
         </div>
     </section>
 
-    {{-- ══════════════════ BANNER PROMO SLIDER ══════════════════ --}}
-    @if(isset($banners) && $banners->isNotEmpty())
-        <section class="promo-slider-section" id="promo-slider-section" x-show="!isFiltering">
-            <div class="promo-slider-inner">
-                <div class="promo-slider-header">
-                    <div class="promo-slider-title">
-                        <i class="fa-solid fa-bullhorn" aria-hidden="true"></i>
-                        <span>Promo Spesial</span>
-                    </div>
-                    @if($banners->count() > 1)
-                        <div class="promo-slider-dots" id="promo-dots">
-                            @foreach($banners as $i => $b)
-                                <button type="button"
-                                        class="promo-dot {{ $i === 0 ? 'active' : '' }}"
-                                        onclick="gotoSlide({{ $i }})"
-                                        aria-label="Slide {{ $i + 1 }}"></button>
-                            @endforeach
-                        </div>
-                    @endif
+    {{-- ══════════════════ JALUR KHUSUS: SEDANG PROMO HARI INI ══════════════════ --}}
+    <section class="catalog-section" id="promo-deals-section" x-show="!isFiltering && promoProducts.length > 0" style="display: none;">
+        <div class="catalog-section-header">
+            <div>
+                <div class="promo-spotlight-badge">
+                    <i class="fa-solid fa-tag" aria-hidden="true"></i>
+                    <span>Promo Aktif</span>
                 </div>
-
-                <div class="promo-track-wrap" style="position: relative;">
-                    <div class="promo-track" id="promo-track">
-                        @foreach($banners as $banner)
-                            <div class="promo-slide">
-                                <div class="promo-slide-bg" style="background: linear-gradient(135deg, {{ $banner->bg_from ?? '#065f46' }} 0%, {{ $banner->bg_to ?? '#047857' }} 100%);"></div>
-                                @if($banner->image_path)
-                                    <img src="/storage/{{ $banner->image_path }}"
-                                         alt="{{ $banner->title }}"
-                                         class="promo-slide-img"
-                                         loading="lazy">
-                                @endif
-                                <div class="promo-slide-content">
-                                    @if($banner->badge_text)
-                                        <div class="promo-slide-badge">
-                                            <i class="fa-solid fa-tag" aria-hidden="true"></i>
-                                            {{ $banner->badge_text }}
-                                        </div>
-                                    @endif
-                                    <div class="promo-slide-title">{!! nl2br(e($banner->title)) !!}</div>
-                                    @if($banner->subtitle)
-                                        <div class="promo-slide-subtitle">{{ $banner->subtitle }}</div>
-                                    @endif
-                                    @if($banner->button_text && $banner->button_url)
-                                        <a href="{{ $banner->button_url }}"
-                                           class="promo-slide-btn"
-                                           style="color: {{ $banner->bg_from ?? '#065f46' }};">
-                                            {{ $banner->button_text }}
-                                            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-                                        </a>
-                                    @endif
-                                </div>
-                            </div>
-                        @endforeach
-                    </div>
-
-                    @if($banners->count() > 1)
-                        <button type="button" class="promo-nav-btn promo-nav-prev" onclick="prevSlide()" aria-label="Slide sebelumnya">
-                            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
-                        </button>
-                        <button type="button" class="promo-nav-btn promo-nav-next" onclick="nextSlide()" aria-label="Slide berikutnya">
-                            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
-                        </button>
-                    @endif
-                </div>
+                <h2 class="catalog-section-title">Sedang Promo Hari Ini</h2>
+                <p class="catalog-section-meta">Potongan harga &amp; penawaran spesial otomatis dari sistem kasir dan toko online.</p>
             </div>
-        </section>
-    @endif
+            <div class="featured-nav-group">
+                <button type="button"
+                        class="reset-filter-btn"
+                        @click="activateSpecialFilter('promo')">
+                    <span>Lihat Semua (<span x-text="promoProducts.length"></span>)</span>
+                </button>
+                <button type="button"
+                        class="featured-nav-btn"
+                        onclick="document.getElementById('promo-slider-track')?.scrollBy({ left: -340, behavior: 'smooth' })"
+                        aria-label="Geser produk promo ke kiri">
+                    <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+                </button>
+                <button type="button"
+                        class="featured-nav-btn"
+                        onclick="document.getElementById('promo-slider-track')?.scrollBy({ left: 340, behavior: 'smooth' })"
+                        aria-label="Geser produk promo ke kanan">
+                    <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+        <div class="featured-slider-track" id="promo-slider-track">
+            <template x-for="product in promoProducts.slice(0, 8)" :key="'promo-' + product.id">
+                @include('shop.partials.product_card', ['alpineMode' => true, 'cardIdPrefix' => 'promo-'])
+            </template>
+        </div>
+    </section>
 
     {{-- ══════════════════ PRODUK UNGGULAN ══════════════════ --}}
     @if(isset($featuredProducts) && $featuredProducts->isNotEmpty())
@@ -1574,13 +2011,65 @@
         </section>
     @endif
 
+    {{-- ══════════════════ AOV BOOSTER STRIP (HAMPERS & GROSIR) ══════════════════ --}}
+    <section class="aov-strip-section" x-show="!isFiltering" aria-label="Layanan paket hampers dan belanja grosir">
+        <div class="aov-strip-grid">
+            <div class="aov-card aov-card--hampers">
+                <div>
+                    <div class="aov-card-tag">
+                        <i class="fa-solid fa-gift" aria-hidden="true"></i>
+                        <span>Oleh-Oleh &amp; Hadiah</span>
+                    </div>
+                    <h2 class="aov-card-title">Paket Oleh-Oleh Haji &amp; Hampers Custom</h2>
+                    <p class="aov-card-desc">Susun isi kurma, kacang arab, cokelat, dan air zamzam sesuai anggaran Anda dengan kemasan rapi siap kirim.</p>
+                </div>
+                <div class="aov-card-actions">
+                    <a href="{{ route('shop.hampers') }}" class="aov-btn aov-btn--gold">
+                        <i class="fa-solid fa-box-open" aria-hidden="true"></i>
+                        <span>Rakit Paket Hampers</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="aov-card aov-card--grosir">
+                <div>
+                    <div class="aov-card-tag">
+                        <i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i>
+                        <span>Reseller &amp; Acara</span>
+                    </div>
+                    <h2 class="aov-card-title">Belanja Grosir &amp; Per Dus Lebih Hemat</h2>
+                    <p class="aov-card-desc">Harga grosir otomatis turun di keranjang saat mencapai jumlah minimal. Cocok untuk reseller, pengajian, dan stok keluarga.</p>
+                </div>
+                <div class="aov-card-actions">
+                    <button type="button" class="aov-btn aov-btn--emerald" @click="activateSpecialFilter('grosir')">
+                        <i class="fa-solid fa-tags" aria-hidden="true"></i>
+                        <span>Lihat Produk Grosir</span>
+                    </button>
+                    <a href="https://wa.me/{{ $whatsappNumber }}?text={{ urlencode('Halo Admin Pusat Kurma Cianjur, saya ingin menanyakan daftar harga grosir / pembelian per dus.') }}"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       class="aov-btn aov-btn--wa-outline">
+                        <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+                        <span>Tanya Harga Partai</span>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </section>
+
     {{-- ══════════════════ KATALOG PRODUK INSTAN ══════════════════ --}}
     <section class="catalog-section catalog-section--main" id="products-grid">
         <div class="catalog-section-header">
             <div>
-                <h2 class="catalog-section-title" x-text="activeCategory ? activeCategory : 'Semua Produk'"></h2>
-                <p class="catalog-section-meta">
-                    Menampilkan <strong x-text="filteredProducts.length"></strong> dari <strong>{{ $totalCatalogCount }}</strong> produk
+                <h2 class="catalog-section-title" x-text="catalogSectionTitle"></h2>
+                <p class="catalog-section-meta" x-show="filteredProducts.length > 0">
+                    Menampilkan <strong x-text="pageRangeStart"></strong>–<strong x-text="pageRangeEnd"></strong> dari <strong x-text="filteredProducts.length"></strong> produk
+                    <span x-show="totalPages > 1" style="display: none;">
+                        (Halaman <strong x-text="currentPage"></strong> dari <strong x-text="totalPages"></strong>)
+                    </span>
+                </p>
+                <p class="catalog-section-meta" x-show="filteredProducts.length === 0" style="display: none;">
+                    Menampilkan <strong>0</strong> dari <strong>{{ $totalCatalogCount }}</strong> produk
                 </p>
             </div>
             <button type="button"
@@ -1604,9 +2093,52 @@
         </div>
 
         <div class="catalog-grid" x-show="filteredProducts.length > 0">
-            <template x-for="product in filteredProducts" :key="product.id">
+            <template x-for="product in paginatedProducts" :key="product.id">
                 @include('shop.partials.product_card', ['alpineMode' => true])
             </template>
+        </div>
+
+        {{-- Pagination Bar (Client-side Instant Pagination, 0 Extra DB Queries) --}}
+        <div class="catalog-pagination" x-show="totalPages > 1" style="display: none;" aria-label="Navigasi halaman katalog">
+            <div class="catalog-pagination-info">
+                Halaman <strong x-text="currentPage"></strong> dari <strong x-text="totalPages"></strong>
+                — menampilkan <strong x-text="pageRangeStart"></strong>–<strong x-text="pageRangeEnd"></strong> dari <strong x-text="filteredProducts.length"></strong> produk
+            </div>
+            <nav class="catalog-pagination-nav">
+                <button type="button"
+                        class="page-btn"
+                        :disabled="currentPage <= 1"
+                        @click="goToPage(currentPage - 1)"
+                        aria-label="Halaman sebelumnya">
+                    <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+                    <span class="page-btn-label">Sebelumnya</span>
+                </button>
+
+                <template x-for="(page, idx) in visiblePages" :key="'pg-' + idx + '-' + page">
+                    <span>
+                        <template x-if="page === '...'">
+                            <span class="page-ellipsis" aria-hidden="true">&hellip;</span>
+                        </template>
+                        <template x-if="page !== '...'">
+                            <button type="button"
+                                    class="page-btn"
+                                    :class="currentPage === page ? 'is-active' : ''"
+                                    :aria-current="currentPage === page ? 'page' : null"
+                                    @click="goToPage(page)"
+                                    x-text="page"></button>
+                        </template>
+                    </span>
+                </template>
+
+                <button type="button"
+                        class="page-btn"
+                        :disabled="currentPage >= totalPages"
+                        @click="goToPage(currentPage + 1)"
+                        aria-label="Halaman berikutnya">
+                    <span class="page-btn-label">Berikutnya</span>
+                    <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+                </button>
+            </nav>
         </div>
     </section>
 
@@ -1759,25 +2291,88 @@ document.addEventListener('alpine:init', () => {
             catalogWhatsapp: payload.whatsapp || '6281234567890',
             searchQuery: initial.q || '',
             activeCategory: initial.category || '',
+            specialFilter: initial.filter || '',
             sortBy: initial.sort || 'name_asc',
             activeBranch: 'all',
             orderMode: 'delivery',
+            showStickySearch: false,
+            currentPage: 1,
+            perPage: 24,
 
             init() {
-                this.$watch('filteredProducts', () => {
+                this.$watch('searchQuery', () => { this.currentPage = 1; });
+                this.$watch('activeCategory', () => { this.currentPage = 1; });
+                this.$watch('specialFilter', () => { this.currentPage = 1; });
+                this.$watch('sortBy', () => { this.currentPage = 1; });
+
+                this.$watch('paginatedProducts', () => {
                     this.$nextTick(() => {
                         if (typeof updateAllWishlistButtons === 'function') updateAllWishlistButtons();
                         if (typeof updateAllCompareButtons === 'function') updateAllCompareButtons();
                     });
                 });
+
+                const heroSearch = document.getElementById('hero-instant-search');
+                if (heroSearch && 'IntersectionObserver' in window) {
+                    const observer = new IntersectionObserver(
+                        (entries) => {
+                            const entry = entries[0];
+                            this.showStickySearch = !entry.isIntersecting;
+                        },
+                        { threshold: 0, rootMargin: '-72px 0px 0px 0px' }
+                    );
+                    observer.observe(heroSearch);
+                } else {
+                    this.showStickySearch = true;
+                }
+
+                if (this.specialFilter) {
+                    this.$nextTick(() => {
+                        document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' });
+                    });
+                }
+            },
+
+            get promoProducts() {
+                return this.allProducts.filter(p => Boolean(p.promo));
+            },
+
+            get wholesaleProductsCount() {
+                return this.allProducts.filter(p => p.has_wholesale || (p.price_unit || '').toLowerCase() === 'dus').length;
             },
 
             get isFiltering() {
-                return this.searchQuery.trim() !== '' || this.activeCategory !== '';
+                return this.searchQuery.trim() !== '' || this.activeCategory !== '' || this.specialFilter !== '';
+            },
+
+            get catalogSectionTitle() {
+                if (this.specialFilter === 'promo') return 'Sedang Promo Hari Ini';
+                if (this.specialFilter === 'grosir') return 'Katalog Harga Grosir & Per Dus';
+                if (this.activeCategory) return this.formatCategoryTitle(this.activeCategory);
+                return 'Semua Produk';
+            },
+
+            formatCategoryTitle(str) {
+                return String(str || '').replace(/\b\w/g, c => c.toUpperCase());
+            },
+
+            activateSpecialFilter(type) {
+                this.activeCategory = '';
+                this.searchQuery = '';
+                this.specialFilter = type;
+                this.$nextTick(() => {
+                    document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' });
+                });
             },
 
             get filteredProducts() {
                 let list = this.allProducts;
+
+                if (this.specialFilter === 'promo') {
+                    list = list.filter(p => Boolean(p.promo));
+                } else if (this.specialFilter === 'grosir') {
+                    list = list.filter(p => p.has_wholesale || (p.price_unit || '').toLowerCase() === 'dus');
+                }
 
                 if (this.activeCategory) {
                     const targetCat = this.activeCategory.toLowerCase();
@@ -1809,10 +2404,64 @@ document.addEventListener('alpine:init', () => {
                 return sorted;
             },
 
+            get totalPages() {
+                return Math.max(1, Math.ceil(this.filteredProducts.length / this.perPage));
+            },
+
+            get paginatedProducts() {
+                const safePage = Math.min(this.currentPage, this.totalPages);
+                const start = (safePage - 1) * this.perPage;
+                return this.filteredProducts.slice(start, start + this.perPage);
+            },
+
+            get pageRangeStart() {
+                if (this.filteredProducts.length === 0) return 0;
+                const safePage = Math.min(this.currentPage, this.totalPages);
+                return ((safePage - 1) * this.perPage) + 1;
+            },
+
+            get pageRangeEnd() {
+                const safePage = Math.min(this.currentPage, this.totalPages);
+                return Math.min(safePage * this.perPage, this.filteredProducts.length);
+            },
+
+            get visiblePages() {
+                const total = this.totalPages;
+                const current = Math.min(this.currentPage, total);
+                if (total <= 7) {
+                    return Array.from({ length: total }, (_, i) => i + 1);
+                }
+                const pages = [1];
+                if (current > 3) pages.push('...');
+                const start = Math.max(2, current - 1);
+                const end = Math.min(total - 1, current + 1);
+                for (let p = start; p <= end; p++) pages.push(p);
+                if (current < total - 2) pages.push('...');
+                pages.push(total);
+                return pages;
+            },
+
+            goToPage(page) {
+                const target = Math.max(1, Math.min(this.totalPages, Number(page) || 1));
+                if (target === this.currentPage) return;
+                this.currentPage = target;
+                this.$nextTick(() => {
+                    if (typeof updateAllWishlistButtons === 'function') updateAllWishlistButtons();
+                    if (typeof updateAllCompareButtons === 'function') updateAllCompareButtons();
+                    const el = document.getElementById('products-grid');
+                    if (el) {
+                        const top = el.getBoundingClientRect().top + window.scrollY - 120;
+                        window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+                    }
+                });
+            },
+
             resetFilters() {
                 this.searchQuery = '';
                 this.activeCategory = '';
+                this.specialFilter = '';
                 this.sortBy = 'name_asc';
+                this.currentPage = 1;
             },
 
             getBranchStatus(branchStatus) {
@@ -1925,6 +2574,7 @@ document.addEventListener('alpine:init', () => {
 (function () {
     const track = document.getElementById('promo-track');
     const dotsWrap = document.getElementById('promo-dots');
+    const counterEl = document.getElementById('promo-slide-counter');
     if (!track) return;
 
     const slides = track.querySelectorAll('.promo-slide');
@@ -1939,6 +2589,9 @@ document.addEventListener('alpine:init', () => {
         dotsWrap?.querySelectorAll('.promo-dot').forEach((d, i) => {
             d.classList.toggle('active', i === current);
         });
+        if (counterEl) {
+            counterEl.textContent = `${current + 1} / ${total}`;
+        }
     }
 
     window.gotoSlide = function(index) {

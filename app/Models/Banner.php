@@ -53,6 +53,7 @@ class Banner extends Model
             ->where(function ($q) use ($today) {
                 $q->whereNull('end_date')->orWhere('end_date', '>=', $today);
             })
-            ->orderBy('sort_order', 'asc');
+            ->orderBy('sort_order', 'asc')
+            ->orderBy('id', 'asc');
     }
 }

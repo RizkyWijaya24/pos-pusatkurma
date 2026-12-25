@@ -161,7 +161,18 @@ class CatalogController extends Controller
                 $allProducts = Product::where('is_active', true)
                     ->where('is_active_in_shop', true)
                     ->orderBy('name', 'asc')
-                    ->get();
+                    ->get([
+                        'id',
+                        'sku',
+                        'name',
+                        'category',
+                        'selling_price',
+                        'price_unit',
+                        'image_path',
+                        'price_tiers',
+                        'weight_grams',
+                        'is_bundle',
+                    ]);
 
                 $bundleProducts = $allProducts->where('is_bundle', true);
                 if ($bundleProducts->isNotEmpty()) {
@@ -261,7 +272,7 @@ class CatalogController extends Controller
                         'selling_price' => $basePrice,
                         'price_unit' => $priceUnit,
                         'image_path' => (string) ($product->image_path ?? ''),
-                        'image_url' => $product->image_path ? asset('storage/' . $product->image_path) : null,
+                        'image_url' => $product->image_path ? '/storage/' . ltrim((string) $product->image_path, '/') : null,
                         'weight_grams' => (int) ($product->weight_grams ?? 500),
                         'price_tiers' => $cleanTiers,
                         'gram_breakdowns' => $priceUnit === 'gram' ? $this->buildGramBreakdowns($basePrice, $cleanTiers) : [],
@@ -269,12 +280,12 @@ class CatalogController extends Controller
                         'is_free_shipping' => $isFreeShipping,
                         'has_wholesale' => count($cleanTiers) > 0,
                         'promo' => $resolvedPromo,
-                        'detail_url' => route('shop.product.show', $product),
+                        'detail_url' => '/shop/product/' . $product->id,
                         'branch_status' => $branchStatus,
                     ];
                 }
 
-                $promoByProductId = collect($catalogProducts)->pluck('promo', 'id');
+                $catalogById = collect($catalogProducts)->keyBy('id');
 
                 $featuredProducts = collect();
                 if (!empty($featuredIds)) {
@@ -282,18 +293,33 @@ class CatalogController extends Controller
                         ->whereIn('id', $featuredIds)
                         ->take(8)
                         ->values()
-                        ->map(function ($product) use ($branchStatusByProduct, $promoByProductId) {
+                        ->map(function ($product) use ($branchStatusByProduct, $catalogById) {
+                            $pre = $catalogById->get($product->id, []);
                             $product->branch_status = $branchStatusByProduct[$product->id] ?? [
                                 'cianjur' => 'empty',
                                 'ciranjang' => 'empty',
                                 'all' => 'empty',
                             ];
-                            $product->promo = $promoByProductId->get($product->id);
+                            $product->promo = $pre['promo'] ?? null;
+                            $product->is_free_shipping = $pre['is_free_shipping'] ?? false;
+                            $product->clean_tiers = $pre['price_tiers'] ?? [];
+                            $product->gram_breakdowns = $pre['gram_breakdowns'] ?? [];
                             return $product;
                         });
                 }
 
-                $banners = Banner::active()->get();
+                $banners = Banner::active()->get([
+                    'id',
+                    'title',
+                    'subtitle',
+                    'image_path',
+                    'badge_text',
+                    'button_text',
+                    'button_url',
+                    'bg_from',
+                    'bg_to',
+                    'sort_order',
+                ]);
                 $whatsappNumber = $this->normalizeWhatsappNumber(Setting::get('shop_whatsapp', '6281234567890'));
                 $totalCatalogCount = count($catalogProducts);
 
@@ -322,10 +348,13 @@ class CatalogController extends Controller
             }
         }
 
+        $filterParam = strtolower(trim((string) $request->get('filter', '')));
+
         $initialState = [
             'q' => $search,
             'category' => $category,
             'sort' => $sort,
+            'filter' => in_array($filterParam, ['promo', 'grosir'], true) ? $filterParam : '',
             'branch' => in_array($branchParam, ['cianjur', 'ciranjang'], true) ? $branchParam : '',
             'mode' => in_array($modeParam, ['takeaway', 'delivery'], true) ? $modeParam : '',
         ];

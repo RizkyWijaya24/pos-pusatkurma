@@ -160,6 +160,8 @@ Route::middleware('auth')->group(function () {
         // ── Banner Promo ──────────────────────────────────────────
         Route::get('/banners', [\App\Http\Controllers\BannerController::class, 'index'])->name('banners.index');
         Route::post('/banners', [\App\Http\Controllers\BannerController::class, 'store'])->name('banners.store');
+        Route::post('/banners/bulk-status', [\App\Http\Controllers\BannerController::class, 'bulkStatus'])->name('banners.bulk-status');
+        Route::patch('/banners/{banner}/toggle', [\App\Http\Controllers\BannerController::class, 'toggle'])->name('banners.toggle');
         Route::put('/banners/{banner}', [\App\Http\Controllers\BannerController::class, 'update'])->name('banners.update');
         Route::delete('/banners/{banner}', [\App\Http\Controllers\BannerController::class, 'destroy'])->name('banners.destroy');
 
@@ -269,7 +271,56 @@ Route::get('/struk/{transaction}', [\App\Http\Controllers\TransactionController:
     ->middleware('signed')
     ->name('receipt.digital');
 
-Route::get('storage/products/{filename}', function ($filename) {
+// Banner promo shop: sajikan langsung dari storage/app/public/banners
+// Stateless (0 query DB / 0 session) + mendukung HTTP 304 Not Modified agar hemat CPU & bandwidth
+Route::get('storage/banners/{filename}', function (\Illuminate\Http\Request $request, $filename) {
+    if (!preg_match('/\.(jpg|jpeg|png|webp|gif|avif)$/i', $filename)) {
+        abort(404);
+    }
+
+    $localPath = storage_path('app/public/banners/' . basename($filename));
+    if (!is_file($localPath)) {
+        abort(404);
+    }
+
+    $mtime = (int) @filemtime($localPath);
+    $size = (int) @filesize($localPath);
+    $etag = '"' . dechex($mtime) . '-' . dechex($size) . '"';
+    $lastModified = gmdate('D, d M Y H:i:s', $mtime) . ' GMT';
+
+    $ifNoneMatch = trim((string) $request->header('If-None-Match'));
+    $ifModifiedSince = trim((string) $request->header('If-Modified-Since'));
+    if ($ifNoneMatch === $etag || ($ifNoneMatch === '' && $ifModifiedSince !== '' && @strtotime($ifModifiedSince) >= $mtime)) {
+        return response('', 304, [
+            'ETag' => $etag,
+            'Last-Modified' => $lastModified,
+            'Cache-Control' => 'public, max-age=2592000',
+        ]);
+    }
+
+    $mimeMap = [
+        'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
+        'webp' => 'image/webp', 'gif' => 'image/gif', 'avif' => 'image/avif',
+    ];
+    $ext = strtolower(pathinfo($localPath, PATHINFO_EXTENSION));
+
+    return response()->stream(function () use ($localPath) {
+        $handle = @fopen($localPath, 'rb');
+        if ($handle === false) {
+            return;
+        }
+        fpassthru($handle);
+        fclose($handle);
+    }, 200, [
+        'Content-Type' => $mimeMap[$ext] ?? 'application/octet-stream',
+        'Content-Length' => (string) $size,
+        'ETag' => $etag,
+        'Last-Modified' => $lastModified,
+        'Cache-Control' => 'public, max-age=2592000',
+    ]);
+})->withoutMiddleware('web')->name('storage.banners');
+
+Route::get('storage/products/{filename}', function (\Illuminate\Http\Request $request, $filename) {
     if (!preg_match('/\.(jpg|jpeg|png|webp|gif|avif)$/i', $filename)) {
         abort(404);
     }
@@ -277,19 +328,51 @@ Route::get('storage/products/{filename}', function ($filename) {
     $cleanName = basename($filename);
     $localPath = storage_path('app/public/products/' . $cleanName);
 
-    // 1. Jika file fisik ada di storage lokal/server ini, langsung kirim sebagai file statis
-    if (file_exists($localPath)) {
-        return response()->file($localPath, [
-            'Cache-Control' => 'public, max-age=604800',
+    // 1. Jika file fisik ada di storage lokal/server ini, kirim stateless (0 session DB) + dukung HTTP 304
+    if (is_file($localPath)) {
+        $mtime = (int) @filemtime($localPath);
+        $size = (int) @filesize($localPath);
+        $etag = '"' . dechex($mtime) . '-' . dechex($size) . '"';
+        $lastModified = gmdate('D, d M Y H:i:s', $mtime) . ' GMT';
+
+        $ifNoneMatch = trim((string) $request->header('If-None-Match'));
+        $ifModifiedSince = trim((string) $request->header('If-Modified-Since'));
+        if ($ifNoneMatch === $etag || ($ifNoneMatch === '' && $ifModifiedSince !== '' && @strtotime($ifModifiedSince) >= $mtime)) {
+            return response('', 304, [
+                'ETag' => $etag,
+                'Last-Modified' => $lastModified,
+                'Cache-Control' => 'public, max-age=2592000',
+            ]);
+        }
+
+        $mimeMap = [
+            'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
+            'webp' => 'image/webp', 'gif' => 'image/gif', 'avif' => 'image/avif',
+        ];
+        $ext = strtolower(pathinfo($localPath, PATHINFO_EXTENSION));
+
+        return response()->stream(function () use ($localPath) {
+            $handle = @fopen($localPath, 'rb');
+            if ($handle === false) {
+                return;
+            }
+            fpassthru($handle);
+            fclose($handle);
+        }, 200, [
+            'Content-Type' => $mimeMap[$ext] ?? 'application/octet-stream',
+            'Content-Length' => (string) $size,
+            'ETag' => $etag,
+            'Last-Modified' => $lastModified,
+            'Cache-Control' => 'public, max-age=2592000',
         ]);
     }
 
     // 2. Jika di production / host live, JANGAN redirect ke diri sendiri karena memicu loop tak berujung (CPU 100%)
-    $currentHost = request()->getHost();
+    $currentHost = $request->getHost();
     if (app()->environment('production') || str_contains($currentHost, 'pusatkurmacianjur')) {
         abort(404);
     }
 
     // 3. Fallback hanya untuk development lokal (localhost)
     return redirect('https://pos.pusatkurmacianjur.my.id/storage/products/' . rawurlencode($cleanName));
-});
+})->withoutMiddleware('web');
