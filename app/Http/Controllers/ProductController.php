@@ -39,12 +39,18 @@ class ProductController extends Controller
         }
 
         $isBundle = filter_var($request->is_bundle, FILTER_VALIDATE_BOOLEAN);
-        $isActive = $request->has('is_active') ? filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN) : true;
+        $isDraft = filter_var($request->is_draft, FILTER_VALIDATE_BOOLEAN)
+            || ($request->selling_price === null || $request->selling_price === '' || (int) $request->selling_price === 0);
+        $isActive = $isDraft
+            ? false
+            : ($request->has('is_active') ? filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN) : true);
         $isPointEligible = $request->has('is_point_eligible') ? filter_var($request->is_point_eligible, FILTER_VALIDATE_BOOLEAN) : true;
         $resellerPrice = ($request->reseller_price !== null && $request->reseller_price !== '') ? $request->reseller_price : null;
         $request->merge([
+            'selling_price' => $isDraft ? 0 : $request->selling_price,
             'is_bundle' => $isBundle,
             'is_active' => $isActive,
+            'is_active_in_shop' => $isDraft ? false : ($request->has('is_active_in_shop') ? filter_var($request->is_active_in_shop, FILTER_VALIDATE_BOOLEAN) : false),
             'is_point_eligible' => $isPointEligible,
             'reseller_price' => $resellerPrice,
         ]);
@@ -58,7 +64,7 @@ class ProductController extends Controller
             'name' => 'required|string|max:255',
             'category' => 'required|string|max:255',
             'cost_price' => 'required|integer|min:0',
-            'selling_price' => 'required|integer|min:0',
+            'selling_price' => $isDraft ? 'nullable|integer|min:0' : 'required|integer|min:1',
             'reseller_price' => 'nullable|integer|min:0',
             'price_unit' => 'required|string|in:gram,kg,pcs,pack,dus',
             'stock' => $isBundle ? 'nullable|numeric' : 'required|numeric|min:0',
@@ -70,6 +76,7 @@ class ProductController extends Controller
             'price_tiers.*.price' => 'required|integer|min:0',
             'is_bundle' => 'boolean',
             'is_active' => 'boolean',
+            'is_active_in_shop' => 'boolean',
             'is_point_eligible' => 'boolean',
             'bundle_items' => $isBundle ? 'required|array|min:1' : 'nullable|array',
             'bundle_items.*.product_id' => 'required_with:bundle_items|exists:products,id',
@@ -79,9 +86,14 @@ class ProductController extends Controller
         if (empty($validated['weight_grams'])) {
             $validated['weight_grams'] = 500;
         }
+        if ($isDraft) {
+            $validated['selling_price'] = 0;
+            $validated['is_active'] = false;
+            $validated['is_active_in_shop'] = false;
+        }
 
-        // Validasi: Harga jual tidak boleh di bawah harga modal (mencegah salah ketik harga modal)
-        if ($validated['selling_price'] < $validated['cost_price']) {
+        // Validasi: Harga jual tidak boleh di bawah harga modal (kecuali produk Draft menunggu harga jual)
+        if (!$isDraft && $validated['selling_price'] < $validated['cost_price']) {
             return response()->json([
                 'success' => false,
                 'message' => 'Harga jual (Rp ' . number_format($validated['selling_price'], 0, ',', '.') . ') tidak boleh lebih rendah dari harga modal (Rp ' . number_format($validated['cost_price'], 0, ',', '.') . '). Mohon periksa kembali input harga modal/jual Anda.'
@@ -94,12 +106,18 @@ class ProductController extends Controller
             $validated['image_path'] = $path;
         }
 
-        $product = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $isBundle) {
+        $product = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $isBundle, $isDraft) {
             if ($isBundle) {
                 $validated['stock'] = 0.00;
             }
 
-            $product = Product::create($validated);
+            $product = $isDraft
+                ? \App\Models\ProductActivityLog::withContext(
+                    'admin_product',
+                    'Disimpan sebagai Draft (Menunggu Harga Jual dari Owner)',
+                    fn () => Product::create($validated)
+                )
+                : Product::create($validated);
 
             if ($isBundle) {
                 if (!empty($validated['bundle_items'])) {
@@ -155,12 +173,16 @@ class ProductController extends Controller
                 }
             }
 
+            $product->load(['bundleItems', 'productStocks']);
             return $product;
         });
 
         return response()->json([
             'success' => true,
-            'message' => 'Produk berhasil ditambahkan!',
+            'message' => $isDraft
+                ? 'Produk disimpan sebagai Draft (Menunggu Harga Jual). Belum tampil di Kasir & /shop.'
+                : 'Produk berhasil ditambahkan!',
+            'is_draft' => $isDraft,
             'product' => $product
         ]);
     }
@@ -194,12 +216,17 @@ class ProductController extends Controller
             }
         }
         $isBundle = filter_var($request->is_bundle, FILTER_VALIDATE_BOOLEAN);
-        $isActive = $request->has('is_active') ? filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN) : $product->is_active;
+        $isDraft = filter_var($request->is_draft, FILTER_VALIDATE_BOOLEAN)
+            || ($request->selling_price === null || $request->selling_price === '' || (int) $request->selling_price === 0);
+        $isActive = $isDraft
+            ? false
+            : ($request->has('is_active') ? filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN) : $product->is_active);
         $isPointEligible = $request->has('is_point_eligible')
             ? filter_var($request->is_point_eligible, FILTER_VALIDATE_BOOLEAN)
             : (bool) ($product->is_point_eligible ?? true);
         $resellerPrice = ($request->reseller_price !== null && $request->reseller_price !== '') ? $request->reseller_price : null;
         $request->merge([
+            'selling_price' => $isDraft ? 0 : $request->selling_price,
             'is_bundle' => $isBundle,
             'is_active' => $isActive,
             'is_point_eligible' => $isPointEligible,
@@ -215,7 +242,7 @@ class ProductController extends Controller
             'name' => 'required|string|max:255',
             'category' => 'required|string|max:255',
             'cost_price' => 'required|integer|min:0',
-            'selling_price' => 'required|integer|min:0',
+            'selling_price' => $isDraft ? 'nullable|integer|min:0' : 'required|integer|min:1',
             'reseller_price' => 'nullable|integer|min:0',
             'price_unit' => 'required|string|in:gram,kg,pcs,pack,dus',
             'stock' => $isBundle ? 'nullable|numeric' : 'required|numeric|min:0',
@@ -237,9 +264,14 @@ class ProductController extends Controller
         if (empty($validated['weight_grams'])) {
             $validated['weight_grams'] = 500;
         }
+        if ($isDraft) {
+            $validated['selling_price'] = 0;
+            $validated['is_active'] = false;
+            $validated['is_active_in_shop'] = false;
+        }
 
-        // Validasi: Harga jual tidak boleh di bawah harga modal (mencegah salah ketik harga modal)
-        if ($validated['selling_price'] < $validated['cost_price']) {
+        // Validasi: Harga jual tidak boleh di bawah harga modal (kecuali produk Draft)
+        if (!$isDraft && $validated['selling_price'] < $validated['cost_price']) {
             return response()->json([
                 'success' => false,
                 'message' => 'Harga jual (Rp ' . number_format($validated['selling_price'], 0, ',', '.') . ') tidak boleh lebih rendah dari harga modal (Rp ' . number_format($validated['cost_price'], 0, ',', '.') . '). Mohon periksa kembali input harga modal/jual Anda.'
@@ -260,12 +292,20 @@ class ProductController extends Controller
             $validated['image_path'] = $path;
         }
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($product, $validated, $isBundle) {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($product, $validated, $isBundle, $isDraft) {
             if ($isBundle) {
                 $validated['stock'] = 0.00;
             }
 
-            $product->update($validated);
+            if ($isDraft) {
+                \App\Models\ProductActivityLog::withContext(
+                    'admin_product',
+                    'Produk disimpan sebagai Draft (menunggu harga jual dari Owner)',
+                    fn () => $product->update($validated)
+                );
+            } else {
+                $product->update($validated);
+            }
 
             if ($isBundle) {
                 // Delete existing bundle items and recreate
@@ -333,9 +373,14 @@ class ProductController extends Controller
             }
         });
 
+        $product->refresh()->load(['bundleItems', 'productStocks']);
+
         return response()->json([
             'success' => true,
-            'message' => 'Produk berhasil diperbarui!',
+            'message' => $isDraft
+                ? 'Produk diperbarui sebagai Draft (Menunggu Harga Jual).'
+                : 'Produk berhasil diperbarui!',
+            'is_draft' => $isDraft,
             'product' => $product
         ]);
     }
@@ -370,6 +415,15 @@ class ProductController extends Controller
             ? filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN) 
             : !$product->is_active;
 
+        // Pengaman Draft: cegah produk tanpa harga jual (atau harga jual < modal) teraktifkan ke Kasir
+        if ($newStatus && ((int) $product->selling_price <= 0 || (int) $product->selling_price < (int) $product->cost_price)) {
+            return response()->json([
+                'success' => false,
+                'is_draft' => true,
+                'message' => 'Produk "' . $product->name . '" masih berstatus Draft / harga jual belum valid (Rp ' . number_format((int) $product->selling_price, 0, ',', '.') . '). Isi harga jual terlebih dahulu sebelum mengaktifkan!',
+            ], 422);
+        }
+
         $product->update(['is_active' => $newStatus]);
 
         return response()->json([
@@ -377,6 +431,79 @@ class ProductController extends Controller
             'message'   => 'Status produk "' . $product->name . '" berhasil diubah menjadi ' . ($newStatus ? 'Aktif' : 'Nonaktif') . '.',
             'is_active' => (bool) $product->is_active,
             'product'   => $product,
+        ]);
+    }
+
+    /**
+     * Set harga jual cepat untuk produk Draft & opsional langsung aktifkan ke Kasir/Shop.
+     */
+    public function quickSetPrice(Request $request, Product $product)
+    {
+        $validated = $request->validate([
+            'selling_price'  => 'required|integer|min:1',
+            'reseller_price' => 'nullable|integer|min:0',
+            'activate'       => 'nullable|boolean',
+            'activate_shop'  => 'nullable|boolean',
+        ]);
+
+        if ((int) $validated['selling_price'] < (int) $product->cost_price) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Harga jual (Rp ' . number_format((int) $validated['selling_price'], 0, ',', '.') . ') tidak boleh lebih rendah dari harga modal (Rp ' . number_format((int) $product->cost_price, 0, ',', '.') . ').',
+            ], 422);
+        }
+
+        $activate     = $request->has('activate') ? $request->boolean('activate') : true;
+        $activateShop = $request->boolean('activate_shop');
+
+        $updates = [
+            'selling_price' => (int) $validated['selling_price'],
+            'is_active'     => $activate,
+        ];
+        if (array_key_exists('reseller_price', $validated) && $validated['reseller_price'] !== null && $validated['reseller_price'] !== '') {
+            $updates['reseller_price'] = (int) $validated['reseller_price'];
+        }
+        if ($activateShop && $activate) {
+            $updates['is_active_in_shop'] = true;
+        }
+
+        \App\Models\ProductActivityLog::withContext(
+            'admin_product',
+            'Penetapan harga jual dari antrean Draft produk',
+            fn () => $product->update($updates)
+        );
+
+        $product->load(['bundleItems', 'productStocks']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Harga jual "' . $product->name . '" ditetapkan ke Rp ' . number_format((int) $product->selling_price, 0, ',', '.') . ($activate ? ' & produk kini AKTIF!' : '.'),
+            'product' => $product,
+        ]);
+    }
+
+    /**
+     * Simpan nomor WhatsApp Owner untuk pengiriman laporan produk Draft.
+     */
+    public function saveOwnerWhatsapp(Request $request)
+    {
+        $request->validate([
+            'owner_whatsapp' => 'nullable|string|max:30',
+        ]);
+
+        $digits = preg_replace('/\D+/', '', (string) $request->input('owner_whatsapp', ''));
+        if ($digits !== '' && str_starts_with($digits, '0')) {
+            $digits = '62' . substr($digits, 1);
+        }
+
+        \App\Models\Setting::set('owner_whatsapp', $digits);
+
+        return response()->json([
+            'success'        => true,
+            'owner_whatsapp' => $digits,
+            'message'        => $digits !== ''
+                ? 'Nomor WhatsApp Owner berhasil disimpan (' . $digits . ').'
+                : 'Nomor WhatsApp Owner dikosongkan (akan pilih kontak manual di WhatsApp).',
         ]);
     }
 
@@ -454,7 +581,11 @@ class ProductController extends Controller
             $imagePath = $this->compressAndStoreImage($request->file('image'));
         }
 
-        $product->update(['image_path' => $imagePath]);
+        \App\Models\ProductActivityLog::withContext(
+            'fast_upload',
+            $useAI ? 'Rebuild foto produk dengan Gemini AI' : 'Unggah foto dari Fast Upload',
+            fn () => $product->update(['image_path' => $imagePath])
+        );
 
         return response()->json([
             'success'    => true,

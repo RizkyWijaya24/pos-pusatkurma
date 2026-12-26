@@ -97,12 +97,19 @@ class PurchaseController extends Controller
         $locations = Cache::remember('active_locations_list', 600,
             fn() => StockLocation::where('is_active', true)->orderBy('name')->get()
         );
-        $products = Cache::remember('active_products_purchase_form', 300,
-            fn() => Product::where('is_active', true)
-                ->select('id', 'sku', 'name', 'category', 'cost_price', 'selling_price', 'price_unit', 'stock')
+        $products = Cache::remember('active_products_purchase_form_v2', 300,
+            fn() => Product::where(function ($q) {
+                    $q->where('is_active', true)
+                      ->orWhere(function ($sub) {
+                          $sub->where('is_active', false)
+                              ->where('selling_price', '<=', 0);
+                      });
+                })
+                ->select('id', 'sku', 'name', 'category', 'cost_price', 'selling_price', 'price_unit', 'stock', 'is_active')
                 ->orderBy('name')
                 ->get()
         );
+        $ownerWhatsapp = \App\Models\Setting::get('owner_whatsapp', '');
         $categories = \App\Models\Category::pluck('name')
             ->merge(Product::distinct()->whereNotNull('category')->pluck('category'))
             ->filter(fn($c) => !empty(trim($c)))
@@ -118,6 +125,7 @@ class PurchaseController extends Controller
             'locations',
             'products',
             'categories',
+            'ownerWhatsapp',
             'monthlyTotal',
             'monthlyCount',
             'totalOutstandingDebt',
@@ -157,6 +165,7 @@ class PurchaseController extends Controller
             'items.*.unit'                => 'required|string|max:50',
             'items.*.unit_cost'           => 'required|numeric|min:0',
             'items.*.update_product_cost' => 'nullable|boolean',
+            'items.*.expired_date'        => 'nullable|date',
         ]);
 
         $skipStock = $request->boolean('skip_stock_increment');
@@ -231,13 +240,15 @@ class PurchaseController extends Controller
                 'notes'          => $notes,
             ]);
 
+            $hasExpiredCol = \Illuminate\Support\Facades\Schema::hasColumn('purchase_items', 'expired_date');
+
             // 6. Create Purchase Items & update stocks
             foreach ($validated['items'] as $itemData) {
                 $prod = Product::find($itemData['product_id']);
                 $subtotal = round((float) $itemData['quantity'] * (float) $itemData['unit_cost'], 2);
                 $shouldUpdateCost = !isset($itemData['update_product_cost']) || (bool) $itemData['update_product_cost'];
 
-                PurchaseItem::create([
+                $itemAttrs = [
                     'purchase_id'         => $purchase->id,
                     'product_id'          => $prod->id,
                     'product_name'        => $prod->name,
@@ -246,7 +257,11 @@ class PurchaseController extends Controller
                     'unit_cost'           => $itemData['unit_cost'],
                     'subtotal'            => $subtotal,
                     'update_product_cost' => $shouldUpdateCost,
-                ]);
+                ];
+                if ($hasExpiredCol) {
+                    $itemAttrs['expired_date'] = !empty($itemData['expired_date']) ? $itemData['expired_date'] : null;
+                }
+                PurchaseItem::create($itemAttrs);
 
                 // Hitung konversi kuantitas stok dan HPP terhadap master unit produk (misal: kg vs gram)
                 $conversion = $this->resolveUnitConversion($prod, (float) $itemData['quantity'], $itemData['unit'], (float) $itemData['unit_cost']);
@@ -272,8 +287,13 @@ class PurchaseController extends Controller
 
                 // Update product HPP if requested
                 if ($shouldUpdateCost && (float) $masterHpp > 0) {
-                    $prod->cost_price = (int) round($masterHpp);
-                    $prod->save();
+                    $newHpp = (int) round($masterHpp);
+                    $prod->cost_price = $newHpp;
+                    \App\Models\ProductActivityLog::withContext(
+                        'purchase_hpp',
+                        "Update HPP otomatis dari {$purchase->purchase_code} ({$purchase->supplier_name})",
+                        fn () => $prod->save()
+                    );
                 } elseif (!$skipStock) {
                     $prod->save();
                 }
@@ -423,19 +443,26 @@ class PurchaseController extends Controller
      */
     public function quickCreateProduct(Request $request)
     {
+        $isDraft = $request->boolean('is_draft')
+            || ($request->selling_price === null || $request->selling_price === '' || (float) $request->selling_price <= 0);
+
         $validated = $request->validate([
             'name'          => 'required|string|max:255',
             'sku'           => 'nullable|string|max:100|unique:products,sku',
             'category'      => 'required|string|max:255',
             'price_unit'    => 'required|string|in:pcs,pack,dus,kg,gram',
             'cost_price'    => 'required|numeric|min:0',
-            'selling_price' => 'required|numeric|min:0',
+            'selling_price' => $isDraft ? 'nullable|numeric|min:0' : 'required|numeric|min:1',
+            'is_draft'      => 'nullable|boolean',
         ]);
 
-        if ($validated['selling_price'] < $validated['cost_price']) {
+        $sellPrice = $isDraft ? 0 : (int) round((float) $validated['selling_price']);
+        $costPrice = (int) round((float) $validated['cost_price']);
+
+        if (!$isDraft && $sellPrice < $costPrice) {
             return response()->json([
                 'success' => false,
-                'message' => 'Harga jual (Rp ' . number_format($validated['selling_price'], 0, ',', '.') . ') tidak boleh lebih rendah dari harga modal (Rp ' . number_format($validated['cost_price'], 0, ',', '.') . '). Mohon periksa kembali input Anda.'
+                'message' => 'Harga jual (Rp ' . number_format($sellPrice, 0, ',', '.') . ') tidak boleh lebih rendah dari harga modal (Rp ' . number_format($costPrice, 0, ',', '.') . '). Mohon periksa kembali input Anda.'
             ], 422);
         }
 
@@ -447,22 +474,32 @@ class PurchaseController extends Controller
             \App\Models\Category::firstOrCreate(['name' => trim($validated['category'])]);
         }
 
-        $product = Product::create([
-            'sku'           => trim($validated['sku']),
-            'name'          => trim($validated['name']),
-            'category'      => trim($validated['category']),
-            'cost_price'    => (int) round($validated['cost_price']),
-            'selling_price' => (int) round($validated['selling_price']),
-            'price_unit'    => $validated['price_unit'],
-            'stock'         => 0, // Stock will be incremented when the purchase order is saved
-            'is_active'     => true,
-            'is_bundle'     => false,
-        ]);
+        $product = \App\Models\ProductActivityLog::withContext(
+            'purchase_quick_create',
+            $isDraft
+                ? 'Draft produk baru dari form Pembelian (Menunggu Harga Jual dari Owner)'
+                : 'Didaftarkan cepat dari form Pembelian & Stok Masuk',
+            fn () => Product::create([
+                'sku'               => trim($validated['sku']),
+                'name'              => trim($validated['name']),
+                'category'          => trim($validated['category']),
+                'cost_price'        => $costPrice,
+                'selling_price'     => $sellPrice,
+                'price_unit'        => $validated['price_unit'],
+                'stock'             => 0, // Stock will be incremented when the purchase order is saved
+                'is_active'         => !$isDraft,
+                'is_active_in_shop' => false,
+                'is_bundle'         => false,
+            ])
+        );
 
         return response()->json([
-            'success' => true,
-            'message' => "SKU baru \"{$product->name}\" berhasil didaftarkan!",
-            'product' => [
+            'success'  => true,
+            'is_draft' => $isDraft,
+            'message'  => $isDraft
+                ? "Draft SKU \"{$product->name}\" berhasil didaftarkan (Menunggu Harga Jual Owner)."
+                : "SKU baru \"{$product->name}\" berhasil didaftarkan!",
+            'product'  => [
                 'id'            => $product->id,
                 'sku'           => $product->sku,
                 'name'          => $product->name,
@@ -471,6 +508,7 @@ class PurchaseController extends Controller
                 'selling_price' => (int) $product->selling_price,
                 'price_unit'    => $product->price_unit,
                 'stock'         => 0,
+                'is_active'     => (bool) $product->is_active,
             ],
         ]);
     }
@@ -590,6 +628,7 @@ class PurchaseController extends Controller
             'items.*.unit'                => 'required_with:items|string|max:50',
             'items.*.unit_cost'           => 'required_with:items|numeric|min:0',
             'items.*.update_product_cost' => 'nullable|boolean',
+            'items.*.expired_date'        => 'nullable|date',
         ]);
 
         DB::beginTransaction();
@@ -637,13 +676,15 @@ class PurchaseController extends Controller
                 $calculatedTotal = 0;
                 $itemsSummaryArr = [];
 
+                $hasExpiredCol = \Illuminate\Support\Facades\Schema::hasColumn('purchase_items', 'expired_date');
+
                 foreach ($validated['items'] as $itemData) {
                     $prod = Product::find($itemData['product_id']);
                     $subtotal = round((float) $itemData['quantity'] * (float) $itemData['unit_cost'], 2);
                     $calculatedTotal += $subtotal;
                     $shouldUpdateCost = !isset($itemData['update_product_cost']) || (bool) $itemData['update_product_cost'];
 
-                    PurchaseItem::create([
+                    $itemAttrs = [
                         'purchase_id'         => $purchase->id,
                         'product_id'          => $prod->id,
                         'product_name'        => $prod->name,
@@ -652,7 +693,11 @@ class PurchaseController extends Controller
                         'unit_cost'           => $itemData['unit_cost'],
                         'subtotal'            => $subtotal,
                         'update_product_cost' => $shouldUpdateCost,
-                    ]);
+                    ];
+                    if ($hasExpiredCol) {
+                        $itemAttrs['expired_date'] = !empty($itemData['expired_date']) ? $itemData['expired_date'] : null;
+                    }
+                    PurchaseItem::create($itemAttrs);
 
                     // Hitung konversi kuantitas stok dan HPP terhadap master unit produk
                     $conversion = $this->resolveUnitConversion($prod, (float) $itemData['quantity'], $itemData['unit'], (float) $itemData['unit_cost']);
@@ -675,8 +720,14 @@ class PurchaseController extends Controller
 
                     if ($shouldUpdateCost && (float) $masterHpp > 0) {
                         $prod->cost_price = (int) round($masterHpp);
+                        \App\Models\ProductActivityLog::withContext(
+                            'purchase_hpp',
+                            "Update HPP dari edit faktur {$purchase->purchase_code} ({$purchase->supplier_name})",
+                            fn () => $prod->save()
+                        );
+                    } else {
+                        $prod->save();
                     }
-                    $prod->save();
 
                     $conversionNote = ($conversion['conversion_ratio'] != 1)
                         ? " ({$itemData['quantity']} {$itemData['unit']} = " . number_format($stockDelta, 2, ',', '.') . " {$prod->price_unit})"

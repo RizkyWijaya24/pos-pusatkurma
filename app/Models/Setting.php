@@ -62,13 +62,17 @@ class Setting extends Model
      */
     public static function set(string $key, $value): self
     {
+        $setting = self::updateOrCreate(['key' => $key], ['value' => $value]);
+
+        // Hapus cache SETELAH data tersimpan agar request paralel tidak meng-cache ulang nilai lama
         self::$memoryCache = null;
         try {
             \Illuminate\Support\Facades\Cache::forget('shop_settings_global');
             \Illuminate\Support\Facades\Cache::store('file')->forget('shop_settings_file_v1');
         } catch (\Throwable) {
         }
-        return self::updateOrCreate(['key' => $key], ['value' => $value]);
+
+        return $setting;
     }
 
     /**

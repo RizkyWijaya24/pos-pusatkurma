@@ -17,7 +17,8 @@ class DashboardController extends Controller
     {
         // Load productStocks agar accessor getStockAttribute mengembalikan total semua cabang
         $products = Product::select('id', 'sku', 'name', 'category', 'cost_price', 'selling_price',
-                                    'price_unit', 'image_path', 'stock', 'weight_grams', 'price_tiers', 'is_bundle', 'is_active_in_shop', 'is_active')
+                                    'price_unit', 'image_path', 'stock', 'weight_grams', 'price_tiers', 'is_bundle', 'is_active_in_shop', 'is_active',
+                                    'reseller_price', 'is_point_eligible')
                            ->with(['bundleItems', 'productStocks'])
                            ->get();
 
@@ -339,14 +340,7 @@ class DashboardController extends Controller
      */
     public function owner(Request $request)
     {
-        // 1. Fetch stock alerts — count dari DB, hanya load data jika dibutuhkan untuk tampilan
-        $lowStockCount    = Product::where('stock', '<=', 10)->count();
-        $lowStockProducts = Product::where('stock', '<=', 10)
-            ->select('id', 'name', 'sku', 'stock', 'category')
-            ->orderBy('stock')
-            ->get();
-
-        // 2. Resolve Active Date Ranges
+        // 1. Resolve Active Date Ranges, Branch & Sales Channel Filters
         $dateRanges = $this->resolveDateRanges($request);
         $filterType = $dateRanges['filterType'];
         $selectedDate = $dateRanges['selectedDate'];
@@ -368,6 +362,118 @@ class DashboardController extends Controller
         $selectedBranch = $request->query('branch');
         $selectedChannel = $this->normalizeChannel($request->query('channel'));
         $isChannelFiltered = $selectedChannel !== 'all';
+        $selectedLocation = ($selectedBranch && $selectedBranch !== '')
+            ? \App\Models\StockLocation::findByBranchName($selectedBranch)
+            : null;
+
+        // 2. Fetch stock alerts & Inventory Capital per selected branch (dari product_stocks agar akurat multi-cabang)
+        $invCacheKey = 'owner_inv_v2_v' . \App\Support\PosCache::productsVersion() . '_loc_' . ($selectedLocation ? $selectedLocation->id : 'all');
+        $inventoryBundle = Cache::remember($invCacheKey, 300, function () use ($selectedLocation) {
+            $hasProductStocks = \Illuminate\Support\Facades\Schema::hasTable('product_stocks')
+                && \App\Models\ProductStock::exists();
+
+            if ($hasProductStocks) {
+                if ($selectedLocation) {
+                    $rows = DB::table('products')
+                        ->leftJoin('product_stocks', function ($join) use ($selectedLocation) {
+                            $join->on('products.id', '=', 'product_stocks.product_id')
+                                 ->where('product_stocks.location_id', '=', $selectedLocation->id);
+                        })
+                        ->where('products.is_active', true)
+                        ->select(
+                            'products.id',
+                            'products.name',
+                            'products.sku',
+                            'products.category',
+                            'products.price_unit',
+                            'products.cost_price',
+                            'products.selling_price',
+                            DB::raw('COALESCE(product_stocks.stock, 0) as stock')
+                        )
+                        ->get();
+                } else {
+                    $rows = DB::table('products')
+                        ->leftJoin('product_stocks', 'products.id', '=', 'product_stocks.product_id')
+                        ->where('products.is_active', true)
+                        ->groupBy(
+                            'products.id',
+                            'products.name',
+                            'products.sku',
+                            'products.category',
+                            'products.price_unit',
+                            'products.cost_price',
+                            'products.selling_price'
+                        )
+                        ->select(
+                            'products.id',
+                            'products.name',
+                            'products.sku',
+                            'products.category',
+                            'products.price_unit',
+                            'products.cost_price',
+                            'products.selling_price',
+                            DB::raw('COALESCE(SUM(product_stocks.stock), 0) as stock')
+                        )
+                        ->get();
+                }
+            } else {
+                $rows = Product::where('is_active', true)
+                    ->select('id', 'name', 'sku', 'category', 'price_unit', 'cost_price', 'selling_price', 'stock')
+                    ->get();
+            }
+
+            $totalSkus = 0;
+            $lowStockSkus = 0;
+            $outOfStockSkus = 0;
+            $totalCostValue = 0.0;
+            $totalRetailValue = 0.0;
+            $lowList = [];
+
+            foreach ($rows as $row) {
+                $totalSkus++;
+                $qty = (float) ($row->stock ?? 0);
+                $unit = strtolower(trim((string) ($row->price_unit ?? 'pcs')));
+                $threshold = $unit === 'gram' ? 1000.0 : 10.0;
+
+                if ($qty > 0) {
+                    $totalCostValue += $qty * (float) ($row->cost_price ?? 0);
+                    $totalRetailValue += $qty * (float) ($row->selling_price ?? 0);
+                } else {
+                    $outOfStockSkus++;
+                }
+
+                if ($qty <= $threshold) {
+                    $lowStockSkus++;
+                    $lowList[] = (object) [
+                        'id' => $row->id,
+                        'name' => $row->name,
+                        'sku' => $row->sku,
+                        'category' => $row->category ?? 'Umum',
+                        'price_unit' => $row->price_unit ?? 'pcs',
+                        'stock' => round($qty, 2),
+                    ];
+                }
+            }
+
+            usort($lowList, fn($a, $b) => $a->stock <=> $b->stock);
+
+            return [
+                'lowStockCount' => $lowStockSkus,
+                'lowStockProducts' => collect(array_slice($lowList, 0, 50)),
+                'inventoryMetrics' => [
+                    'total_skus' => $totalSkus,
+                    'low_stock_skus' => $lowStockSkus,
+                    'out_of_stock_skus' => $outOfStockSkus,
+                    'total_cost_value' => round($totalCostValue),
+                    'total_retail_value' => round($totalRetailValue),
+                    'scope_label' => $selectedLocation ? $selectedLocation->name : 'Semua Cabang',
+                ],
+            ];
+        });
+
+        $lowStockCount    = $inventoryBundle['lowStockCount'];
+        $lowStockProducts = $inventoryBundle['lowStockProducts'];
+        $inventoryMetrics = $inventoryBundle['inventoryMetrics'];
 
         // All unique branches for dropdown
         $branches = \DB::table('users')
@@ -403,17 +509,26 @@ class DashboardController extends Controller
                 SUM(CASE WHEN transaction_type = 'wholesale' THEN total_price ELSE 0 END) as wholesale_omset,
                 COUNT(CASE WHEN transaction_type = 'wholesale' THEN 1 END) as wholesale_count,
                 SUM(CASE WHEN transaction_type = 'wholesale' THEN (total_price - total_cost) ELSE 0 END) as wholesale_profit,
-                SUM(CASE WHEN transaction_type != 'wholesale' OR transaction_type IS NULL THEN total_price ELSE 0 END) as retail_omset,
-                COUNT(CASE WHEN transaction_type != 'wholesale' OR transaction_type IS NULL THEN 1 END) as retail_count,
-                SUM(CASE WHEN transaction_type != 'wholesale' OR transaction_type IS NULL THEN (total_price - total_cost) ELSE 0 END) as retail_profit,
-                SUM(CASE WHEN payment_method = 'Cash' THEN total_price ELSE 0 END) as cash_omset,
-                COUNT(CASE WHEN payment_method = 'Cash' THEN 1 END) as cash_count,
-                SUM(CASE WHEN payment_method = 'Transfer' THEN total_price ELSE 0 END) as transfer_omset,
-                COUNT(CASE WHEN payment_method = 'Transfer' THEN 1 END) as transfer_count,
+                SUM(CASE WHEN transaction_type = 'online' OR transaction_code LIKE 'TRX-ONL-%' THEN total_price ELSE 0 END) as online_omset,
+                COUNT(CASE WHEN transaction_type = 'online' OR transaction_code LIKE 'TRX-ONL-%' THEN 1 END) as online_count,
+                SUM(CASE WHEN transaction_type = 'online' OR transaction_code LIKE 'TRX-ONL-%' THEN (total_price - total_cost) ELSE 0 END) as online_profit,
+                SUM(CASE WHEN (transaction_type IS NULL OR transaction_type NOT IN ('wholesale', 'online')) AND (transaction_code IS NULL OR transaction_code NOT LIKE 'TRX-ONL-%') THEN total_price ELSE 0 END) as retail_omset,
+                COUNT(CASE WHEN (transaction_type IS NULL OR transaction_type NOT IN ('wholesale', 'online')) AND (transaction_code IS NULL OR transaction_code NOT LIKE 'TRX-ONL-%') THEN 1 END) as retail_count,
+                SUM(CASE WHEN (transaction_type IS NULL OR transaction_type NOT IN ('wholesale', 'online')) AND (transaction_code IS NULL OR transaction_code NOT LIKE 'TRX-ONL-%') THEN (total_price - total_cost) ELSE 0 END) as retail_profit,
+                SUM(CASE WHEN payment_method IN ('Cash', 'Tunai') THEN total_price ELSE 0 END) as cash_omset,
+                COUNT(CASE WHEN payment_method IN ('Cash', 'Tunai') THEN 1 END) as cash_count,
+                SUM(CASE WHEN payment_method LIKE 'Transfer%' THEN total_price ELSE 0 END) as transfer_omset,
+                COUNT(CASE WHEN payment_method LIKE 'Transfer%' THEN 1 END) as transfer_count,
                 SUM(CASE WHEN payment_method = 'QRIS' THEN total_price ELSE 0 END) as qris_omset,
                 COUNT(CASE WHEN payment_method = 'QRIS' THEN 1 END) as qris_count,
+                SUM(CASE WHEN payment_method LIKE 'Debit%' THEN total_price ELSE 0 END) as debit_omset,
+                COUNT(CASE WHEN payment_method LIKE 'Debit%' THEN 1 END) as debit_count,
+                SUM(CASE WHEN payment_method = 'DP' THEN total_price ELSE 0 END) as dp_omset,
+                COUNT(CASE WHEN payment_method = 'DP' THEN 1 END) as dp_count,
                 SUM(CASE WHEN payment_method = 'Piutang / Tempo' THEN total_price ELSE 0 END) as tempo_omset,
-                COUNT(CASE WHEN payment_method = 'Piutang / Tempo' THEN 1 END) as tempo_count
+                COUNT(CASE WHEN payment_method = 'Piutang / Tempo' THEN 1 END) as tempo_count,
+                SUM(CASE WHEN payment_method IS NULL OR (payment_method NOT IN ('Cash', 'Tunai', 'QRIS', 'DP', 'Piutang / Tempo') AND payment_method NOT LIKE 'Transfer%' AND payment_method NOT LIKE 'Debit%') THEN total_price ELSE 0 END) as other_omset,
+                COUNT(CASE WHEN payment_method IS NULL OR (payment_method NOT IN ('Cash', 'Tunai', 'QRIS', 'DP', 'Piutang / Tempo') AND payment_method NOT LIKE 'Transfer%' AND payment_method NOT LIKE 'Debit%') THEN 1 END) as other_count
             ")
             ->whereBetween('created_at', [$start, $end])
             ->where('payment_status', '!=', 'cancelled')
@@ -554,7 +669,7 @@ class DashboardController extends Controller
             $aovGrowthPercent = 100;
         }
 
-        // Segmentasi Saluran selalu menampilkan komparasi Retail vs Wholesale untuk cabang & periode terpilih
+        // Segmentasi Saluran selalu menampilkan komparasi 3 Saluran: Retail POS vs Wholesale vs Online Shop (/shop)
         $channelSummaryStats = $isChannelFiltered
             ? $branchQuery()
                 ->selectRaw("
@@ -562,9 +677,12 @@ class DashboardController extends Controller
                     SUM(CASE WHEN transaction_type = 'wholesale' THEN total_price ELSE 0 END) as wholesale_omset,
                     COUNT(CASE WHEN transaction_type = 'wholesale' THEN 1 END) as wholesale_count,
                     SUM(CASE WHEN transaction_type = 'wholesale' THEN (total_price - total_cost) ELSE 0 END) as wholesale_profit,
-                    SUM(CASE WHEN transaction_type != 'wholesale' OR transaction_type IS NULL THEN total_price ELSE 0 END) as retail_omset,
-                    COUNT(CASE WHEN transaction_type != 'wholesale' OR transaction_type IS NULL THEN 1 END) as retail_count,
-                    SUM(CASE WHEN transaction_type != 'wholesale' OR transaction_type IS NULL THEN (total_price - total_cost) ELSE 0 END) as retail_profit
+                    SUM(CASE WHEN transaction_type = 'online' OR transaction_code LIKE 'TRX-ONL-%' THEN total_price ELSE 0 END) as online_omset,
+                    COUNT(CASE WHEN transaction_type = 'online' OR transaction_code LIKE 'TRX-ONL-%' THEN 1 END) as online_count,
+                    SUM(CASE WHEN transaction_type = 'online' OR transaction_code LIKE 'TRX-ONL-%' THEN (total_price - total_cost) ELSE 0 END) as online_profit,
+                    SUM(CASE WHEN (transaction_type IS NULL OR transaction_type NOT IN ('wholesale', 'online')) AND (transaction_code IS NULL OR transaction_code NOT LIKE 'TRX-ONL-%') THEN total_price ELSE 0 END) as retail_omset,
+                    COUNT(CASE WHEN (transaction_type IS NULL OR transaction_type NOT IN ('wholesale', 'online')) AND (transaction_code IS NULL OR transaction_code NOT LIKE 'TRX-ONL-%') THEN 1 END) as retail_count,
+                    SUM(CASE WHEN (transaction_type IS NULL OR transaction_type NOT IN ('wholesale', 'online')) AND (transaction_code IS NULL OR transaction_code NOT LIKE 'TRX-ONL-%') THEN (total_price - total_cost) ELSE 0 END) as retail_profit
                 ")
                 ->whereBetween('created_at', [$start, $end])
                 ->where('payment_status', '!=', 'cancelled')
@@ -587,6 +705,69 @@ class DashboardController extends Controller
             'share_percent' => $channelTotalRevenue > 0 ? round(((float) ($channelSummaryStats->wholesale_omset ?? 0) / $channelTotalRevenue) * 100, 1) : 0,
         ];
 
+        $onlineStats = [
+            'omset' => (float) ($channelSummaryStats->online_omset ?? 0),
+            'count' => (int) ($channelSummaryStats->online_count ?? 0),
+            'profit' => (float) ($channelSummaryStats->online_profit ?? 0),
+            'share_percent' => $channelTotalRevenue > 0 ? round(((float) ($channelSummaryStats->online_omset ?? 0) / $channelTotalRevenue) * 100, 1) : 0,
+        ];
+
+        // Funnel & Conversion Rate Pesanan Online (/admin/orders) dalam periode terpilih (1 query agregasi)
+        $onlineFunnel = [
+            'table_ready'         => false,
+            'total_orders'        => 0,
+            'paid_orders'         => 0,
+            'pending_orders'      => 0,
+            'failed_orders'       => 0,
+            'paid_amount'         => 0,
+            'pending_amount'      => 0,
+            'failed_amount'       => 0,
+            'shop_web_orders'     => 0,
+            'admin_manual_orders' => 0,
+            'conversion_rate'     => 0.0,
+            'cancel_rate'         => 0.0,
+            'avg_order_value'     => 0,
+        ];
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('orders')) {
+            $orderAgg = \App\Models\Order::query()
+                ->whereBetween('created_at', [$start, $end])
+                ->selectRaw("
+                    COUNT(id) as total_orders,
+                    SUM(CASE WHEN payment_status = 'paid' AND (status IS NULL OR status NOT IN ('cancelled', 'failed')) THEN 1 ELSE 0 END) as paid_orders,
+                    SUM(CASE WHEN payment_status = 'paid' AND (status IS NULL OR status NOT IN ('cancelled', 'failed')) THEN total_amount ELSE 0 END) as paid_amount,
+                    SUM(CASE WHEN payment_status = 'pending' AND (status IS NULL OR status NOT IN ('cancelled', 'failed')) THEN 1 ELSE 0 END) as pending_orders,
+                    SUM(CASE WHEN payment_status = 'pending' AND (status IS NULL OR status NOT IN ('cancelled', 'failed')) THEN total_amount ELSE 0 END) as pending_amount,
+                    SUM(CASE WHEN payment_status IN ('failed', 'expired', 'cancelled') OR status IN ('cancelled', 'failed') THEN 1 ELSE 0 END) as failed_orders,
+                    SUM(CASE WHEN payment_status IN ('failed', 'expired', 'cancelled') OR status IN ('cancelled', 'failed') THEN total_amount ELSE 0 END) as failed_amount,
+                    SUM(CASE WHEN payment_channel = 'admin' THEN 1 ELSE 0 END) as admin_manual_orders,
+                    SUM(CASE WHEN payment_channel IS NULL OR payment_channel != 'admin' THEN 1 ELSE 0 END) as shop_web_orders
+                ")
+                ->first();
+
+            $totOrd  = (int) ($orderAgg->total_orders ?? 0);
+            $paidOrd = (int) ($orderAgg->paid_orders ?? 0);
+            $pendOrd = (int) ($orderAgg->pending_orders ?? 0);
+            $failOrd = (int) ($orderAgg->failed_orders ?? 0);
+            $paidAmt = (float) ($orderAgg->paid_amount ?? 0);
+
+            $onlineFunnel = [
+                'table_ready'         => true,
+                'total_orders'        => $totOrd,
+                'paid_orders'         => $paidOrd,
+                'pending_orders'      => $pendOrd,
+                'failed_orders'       => $failOrd,
+                'paid_amount'         => round($paidAmt),
+                'pending_amount'      => round((float) ($orderAgg->pending_amount ?? 0)),
+                'failed_amount'       => round((float) ($orderAgg->failed_amount ?? 0)),
+                'shop_web_orders'     => (int) ($orderAgg->shop_web_orders ?? 0),
+                'admin_manual_orders' => (int) ($orderAgg->admin_manual_orders ?? 0),
+                'conversion_rate'     => $totOrd > 0 ? round(($paidOrd / $totOrd) * 100, 1) : 0.0,
+                'cancel_rate'         => $totOrd > 0 ? round(($failOrd / $totOrd) * 100, 1) : 0.0,
+                'avg_order_value'     => $paidOrd > 0 ? round($paidAmt / $paidOrd) : 0,
+            ];
+        }
+
         $paymentBreakdown = [
             'Cash' => [
                 'omset' => (float) ($activeStats->cash_omset ?? 0),
@@ -603,11 +784,207 @@ class DashboardController extends Controller
                 'count' => (int) ($activeStats->qris_count ?? 0),
                 'share_percent' => $activeRevenue > 0 ? round(((float) ($activeStats->qris_omset ?? 0) / $activeRevenue) * 100, 1) : 0,
             ],
+            'Debit' => [
+                'omset' => (float) ($activeStats->debit_omset ?? 0),
+                'count' => (int) ($activeStats->debit_count ?? 0),
+                'share_percent' => $activeRevenue > 0 ? round(((float) ($activeStats->debit_omset ?? 0) / $activeRevenue) * 100, 1) : 0,
+            ],
+            'DP' => [
+                'omset' => (float) ($activeStats->dp_omset ?? 0),
+                'count' => (int) ($activeStats->dp_count ?? 0),
+                'share_percent' => $activeRevenue > 0 ? round(((float) ($activeStats->dp_omset ?? 0) / $activeRevenue) * 100, 1) : 0,
+            ],
             'Tempo' => [
                 'omset' => (float) ($activeStats->tempo_omset ?? 0),
                 'count' => (int) ($activeStats->tempo_count ?? 0),
                 'share_percent' => $activeRevenue > 0 ? round(((float) ($activeStats->tempo_omset ?? 0) / $activeRevenue) * 100, 1) : 0,
             ],
+            'Lainnya' => [
+                'omset' => (float) ($activeStats->other_omset ?? 0),
+                'count' => (int) ($activeStats->other_count ?? 0),
+                'share_percent' => $activeRevenue > 0 ? round(((float) ($activeStats->other_omset ?? 0) / $activeRevenue) * 100, 1) : 0,
+            ],
+        ];
+
+        // 3b. Ringkasan Arus Kas Riil (Cashflow) & Aging Utang-Piutang (AR/AP)
+        $hasPurchasesTable = \Illuminate\Support\Facades\Schema::hasTable('purchases');
+        $hasPurchasePaymentsTable = \Illuminate\Support\Facades\Schema::hasTable('purchase_payments');
+        $hasKomisiTable = \Illuminate\Support\Facades\Schema::hasTable('komisi_ledger');
+
+        $supplierCashOut = 0.0;
+        if ($hasPurchasePaymentsTable && !$isChannelFiltered) {
+            $supplierCashOut = (float) \App\Models\PurchasePayment::query()
+                ->whereBetween('payment_date', [$start->toDateString(), $end->toDateString()])
+                ->when($selectedLocation, function ($q) use ($selectedLocation) {
+                    $q->whereHas('purchase', fn($pq) => $pq->where('location_id', $selectedLocation->id));
+                })
+                ->sum('amount');
+        }
+
+        $affiliateCashOut = 0.0;
+        if ($hasKomisiTable && !$isChannelFiltered && !$selectedLocation) {
+            $affiliateCashOut = (float) \App\Models\KomisiLedger::query()
+                ->where('type', 'debit')
+                ->whereIn('status', ['approved', 'paid'])
+                ->whereBetween('created_at', [$start, $end])
+                ->sum('amount');
+        }
+
+        $totalCashOut = round($supplierCashOut + $activeOverhead['cashier'] + $activeOverhead['fixed'] + $affiliateCashOut);
+        $netCashflow = round($realizedCash - $totalCashOut);
+
+        $cashflowSummary = [
+            'cash_in_direct'      => round($directCash),
+            'cash_in_installment' => round($installmentCash),
+            'cash_in_total'       => round($realizedCash),
+            'cash_out_supplier'   => round($supplierCashOut),
+            'cash_out_cashier'    => round($activeOverhead['cashier']),
+            'cash_out_fixed'      => round($activeOverhead['fixed']),
+            'cash_out_affiliate'  => round($affiliateCashOut),
+            'cash_out_total'      => $totalCashOut,
+            'net_cashflow'        => $netCashflow,
+            'is_channel_filtered' => $isChannelFiltered,
+        ];
+
+        // Aging Piutang Pelanggan (AR) & Utang Supplier (AP)
+        $todayStart = \Carbon\Carbon::today()->startOfDay();
+        $arBuckets = [
+            'd0_7'    => ['amount' => 0.0, 'count' => 0],
+            'd8_30'   => ['amount' => 0.0, 'count' => 0],
+            'over_30' => ['amount' => 0.0, 'count' => 0],
+        ];
+        $arCustomerMap = [];
+
+        $unpaidArRows = $baseQuery()
+            ->whereIn('payment_method', ['Piutang / Tempo', 'DP'])
+            ->where('payment_status', 'unpaid')
+            ->select('id', 'transaction_code', 'customer_name', 'customer_phone', 'payment_method', 'total_price', 'branch', 'created_at')
+            ->withSum('installments', 'amount')
+            ->get();
+
+        foreach ($unpaidArRows as $trx) {
+            $paid = (float) ($trx->installments_sum_amount ?? 0);
+            $remaining = max(0.0, (float) $trx->total_price - $paid);
+            if ($remaining <= 0) {
+                continue;
+            }
+            $ageDays = max(0, (int) $trx->created_at->copy()->startOfDay()->diffInDays($todayStart, false));
+
+            if ($ageDays <= 7) {
+                $arBuckets['d0_7']['amount'] += $remaining;
+                $arBuckets['d0_7']['count']++;
+            } elseif ($ageDays <= 30) {
+                $arBuckets['d8_30']['amount'] += $remaining;
+                $arBuckets['d8_30']['count']++;
+            } else {
+                $arBuckets['over_30']['amount'] += $remaining;
+                $arBuckets['over_30']['count']++;
+            }
+
+            $custName = trim((string) ($trx->customer_name ?? ''));
+            if ($custName === '') {
+                $custName = 'Pelanggan Umum (' . ($trx->transaction_code ?? '#' . $trx->id) . ')';
+            }
+            $custKey = mb_strtolower($custName);
+            if (!isset($arCustomerMap[$custKey])) {
+                $arCustomerMap[$custKey] = [
+                    'name'          => $custName,
+                    'phone'         => trim((string) ($trx->customer_phone ?? '')),
+                    'remaining'     => 0.0,
+                    'invoice_count' => 0,
+                    'oldest_days'   => 0,
+                ];
+            }
+            $arCustomerMap[$custKey]['remaining'] += $remaining;
+            $arCustomerMap[$custKey]['invoice_count']++;
+            $arCustomerMap[$custKey]['oldest_days'] = max($arCustomerMap[$custKey]['oldest_days'], $ageDays);
+            if ($arCustomerMap[$custKey]['phone'] === '' && !empty($trx->customer_phone)) {
+                $arCustomerMap[$custKey]['phone'] = trim((string) $trx->customer_phone);
+            }
+        }
+
+        usort($arCustomerMap, function ($a, $b) {
+            if ($b['remaining'] === $a['remaining']) {
+                return $b['oldest_days'] <=> $a['oldest_days'];
+            }
+            return $b['remaining'] <=> $a['remaining'];
+        });
+
+        $totalArAmount = $arBuckets['d0_7']['amount'] + $arBuckets['d8_30']['amount'] + $arBuckets['over_30']['amount'];
+        $totalArCount  = $arBuckets['d0_7']['count'] + $arBuckets['d8_30']['count'] + $arBuckets['over_30']['count'];
+
+        // Aging Utang Supplier (AP) berdasarkan Jatuh Tempo (due_date)
+        $apBuckets = [
+            'overdue' => ['amount' => 0.0, 'count' => 0],
+            'due_7'   => ['amount' => 0.0, 'count' => 0],
+            'later'   => ['amount' => 0.0, 'count' => 0],
+        ];
+        $urgentPayables = [];
+
+        if ($hasPurchasesTable) {
+            $unpaidApRows = \App\Models\Purchase::query()
+                ->whereIn('payment_status', ['unpaid', 'partial'])
+                ->whereRaw('total_amount > paid_amount')
+                ->when($selectedLocation, fn($q) => $q->where('location_id', $selectedLocation->id))
+                ->select('id', 'purchase_code', 'invoice_number', 'supplier_name', 'supplier_phone', 'total_amount', 'paid_amount', 'due_date', 'purchase_date')
+                ->orderByRaw('due_date IS NULL ASC, due_date ASC')
+                ->get();
+
+            foreach ($unpaidApRows as $po) {
+                $rem = max(0.0, (float) $po->total_amount - (float) $po->paid_amount);
+                if ($rem <= 0) {
+                    continue;
+                }
+
+                $daysUntilDue = $po->due_date
+                    ? (int) $todayStart->diffInDays($po->due_date->copy()->startOfDay(), false)
+                    : null;
+
+                if ($daysUntilDue !== null && $daysUntilDue < 0) {
+                    $apBuckets['overdue']['amount'] += $rem;
+                    $apBuckets['overdue']['count']++;
+                    $urgency = 'overdue';
+                } elseif ($daysUntilDue !== null && $daysUntilDue <= 7) {
+                    $apBuckets['due_7']['amount'] += $rem;
+                    $apBuckets['due_7']['count']++;
+                    $urgency = 'due_soon';
+                } else {
+                    $apBuckets['later']['amount'] += $rem;
+                    $apBuckets['later']['count']++;
+                    $urgency = 'later';
+                }
+
+                if (count($urgentPayables) < 5) {
+                    $urgentPayables[] = [
+                        'code'           => $po->purchase_code,
+                        'invoice_number' => $po->invoice_number,
+                        'supplier_name'  => $po->supplier_name ?: 'Supplier Umum',
+                        'remaining'      => round($rem),
+                        'due_date_label' => $po->due_date ? $po->due_date->format('d M Y') : 'Tanpa jatuh tempo',
+                        'days_until_due' => $daysUntilDue,
+                        'urgency'        => $urgency,
+                    ];
+                }
+            }
+        }
+
+        $totalApAmount = $apBuckets['overdue']['amount'] + $apBuckets['due_7']['amount'] + $apBuckets['later']['amount'];
+        $totalApCount  = $apBuckets['overdue']['count'] + $apBuckets['due_7']['count'] + $apBuckets['later']['count'];
+
+        $agingSummary = [
+            'ar' => [
+                'total_amount'  => round($totalArAmount),
+                'total_count'   => $totalArCount,
+                'buckets'       => $arBuckets,
+                'top_customers' => array_slice($arCustomerMap, 0, 5),
+            ],
+            'ap' => [
+                'total_amount'    => round($totalApAmount),
+                'total_count'     => $totalApCount,
+                'buckets'         => $apBuckets,
+                'urgent_payables' => $urgentPayables,
+            ],
+            'net_ar_ap' => round($totalArAmount - $totalApAmount),
         ];
 
         // Multi-Branch Scorecard (when All Branches are selected)
@@ -646,10 +1023,18 @@ class DashboardController extends Controller
                 ->when($selectedChannel !== 'all', function ($q) use ($selectedChannel) {
                     if ($selectedChannel === 'wholesale') {
                         $q->where('transactions.transaction_type', 'wholesale');
+                    } elseif ($selectedChannel === 'online') {
+                        $q->where(function ($sub) {
+                            $sub->where('transactions.transaction_type', 'online')
+                                ->orWhere('transactions.transaction_code', 'like', 'TRX-ONL-%');
+                        });
                     } else {
                         $q->where(function ($sub) {
-                            $sub->where('transactions.transaction_type', '!=', 'wholesale')
-                                ->orWhereNull('transactions.transaction_type');
+                            $sub->whereNull('transactions.transaction_type')
+                                ->orWhereNotIn('transactions.transaction_type', ['wholesale', 'online']);
+                        })->where(function ($sub) {
+                            $sub->whereNull('transactions.transaction_code')
+                                ->orWhere('transactions.transaction_code', 'not like', 'TRX-ONL-%');
                         });
                     }
                 })
@@ -682,24 +1067,7 @@ class DashboardController extends Controller
             }
         }
 
-        // Inventory Capital & Health (cached 15 mins to eliminate overhead)
-        $inventoryMetrics = Cache::remember('owner_inventory_metrics', 900, function () {
-            $stats = Product::selectRaw("
-                COUNT(id) as total_skus,
-                SUM(CASE WHEN stock <= 10 THEN 1 ELSE 0 END) as low_stock_skus,
-                SUM(CASE WHEN stock <= 0 THEN 1 ELSE 0 END) as out_of_stock_skus,
-                SUM(stock * cost_price) as total_cost_value,
-                SUM(stock * selling_price) as total_retail_value
-            ")->first();
-
-            return [
-                'total_skus' => (int) ($stats->total_skus ?? 0),
-                'low_stock_skus' => (int) ($stats->low_stock_skus ?? 0),
-                'out_of_stock_skus' => (int) ($stats->out_of_stock_skus ?? 0),
-                'total_cost_value' => (float) ($stats->total_cost_value ?? 0),
-                'total_retail_value' => (float) ($stats->total_retail_value ?? 0),
-            ];
-        });
+        // Inventory Capital & Health sudah dihitung pada langkah 2 (akurat multi-cabang dari product_stocks)
 
         // 4. Fetch/Build breakdown table data
         $breakdownData = [];
@@ -998,6 +1366,461 @@ class DashboardController extends Controller
         $bestSellersWeekly = $bestSellersData['weekly'];
         $bestSellersMonthly = $bestSellersData['monthly'];
 
+        // 7b. Analisis Profitabilitas Kategori, Top Profit vs Margin Tipis, & Efektivitas Promo (Cache 10 menit)
+        $profCacheKey = 'owner_prof_v1_' . md5(($selectedBranch ?? 'all') . '_' . $selectedChannel . '_' . $start->format('Y-m-d') . '_' . $end->format('Y-m-d') . '_' . \App\Support\PosCache::productsVersion());
+        $profitabilityAnalytics = Cache::remember($profCacheKey, 600, function () use ($baseQuery, $start, $end) {
+            $periodTrx = $baseQuery()
+                ->whereBetween('created_at', [$start, $end])
+                ->where('payment_status', '!=', 'cancelled')
+                ->select('items_summary')
+                ->get();
+
+            return $this->buildProfitabilityAnalytics($periodTrx);
+        });
+
+        // Efektivitas Promo & Diskon Periode Aktif (1 query agregasi + daftar promo aktif)
+        $promoAgg = $baseQuery()
+            ->whereBetween('created_at', [$start, $end])
+            ->where('payment_status', '!=', 'cancelled')
+            ->selectRaw("
+                SUM(CASE WHEN COALESCE(discount, 0) > 0 OR COALESCE(points_discount, 0) > 0 THEN 1 ELSE 0 END) as disc_count,
+                SUM(COALESCE(discount, 0)) as total_discount,
+                SUM(COALESCE(points_discount, 0)) as total_points_discount,
+                SUM(CASE WHEN COALESCE(discount, 0) > 0 OR COALESCE(points_discount, 0) > 0 THEN total_price ELSE 0 END) as disc_revenue,
+                SUM(CASE WHEN COALESCE(discount, 0) > 0 OR COALESCE(points_discount, 0) > 0 THEN (total_price - total_cost) ELSE 0 END) as disc_profit,
+                SUM(CASE WHEN COALESCE(discount, 0) = 0 AND COALESCE(points_discount, 0) = 0 THEN total_price ELSE 0 END) as normal_revenue,
+                SUM(CASE WHEN COALESCE(discount, 0) = 0 AND COALESCE(points_discount, 0) = 0 THEN (total_price - total_cost) ELSE 0 END) as normal_profit
+            ")
+            ->first();
+
+        $totalDiscGiven  = (float) ($promoAgg->total_discount ?? 0);
+        $totalPtsDisc    = (float) ($promoAgg->total_points_discount ?? 0);
+        $combinedDisc    = $totalDiscGiven + $totalPtsDisc;
+        $discRev         = (float) ($promoAgg->disc_revenue ?? 0);
+        $discProfit      = (float) ($promoAgg->disc_profit ?? 0);
+        $normalRev       = (float) ($promoAgg->normal_revenue ?? 0);
+        $normalProfit    = (float) ($promoAgg->normal_profit ?? 0);
+
+        $onlineCouponDisc = 0.0;
+        if (\Illuminate\Support\Facades\Schema::hasTable('orders')) {
+            $onlineCouponDisc = (float) \App\Models\Order::query()
+                ->whereBetween('created_at', [$start, $end])
+                ->where('payment_status', 'paid')
+                ->where(fn($q) => $q->whereNull('status')->orWhereNotIn('status', ['cancelled', 'failed']))
+                ->selectRaw('SUM(COALESCE(coupon_discount, 0) + COALESCE(referral_discount, 0)) as total')
+                ->value('total');
+        }
+
+        $promoRows = [];
+        $activePromosCount = 0;
+        $totalPromoUses = 0;
+        if (\Illuminate\Support\Facades\Schema::hasTable('promos')) {
+            $promos = \App\Models\Promo::query()
+                ->orderByDesc('is_active')
+                ->orderByDesc('used_count')
+                ->orderByDesc('id')
+                ->get();
+
+            foreach ($promos as $pr) {
+                $isLive = $pr->isCurrentlyActive(null, $selectedBranch ?: null);
+                if ($isLive) {
+                    $activePromosCount++;
+                }
+                $totalPromoUses += (int) ($pr->used_count ?? 0);
+                if (count($promoRows) < 5) {
+                    $promoRows[] = [
+                        'name'        => $pr->name,
+                        'code'        => $pr->code,
+                        'badge'       => $pr->getBadgeLabel(),
+                        'scope'       => $pr->scope,
+                        'used_count'  => (int) ($pr->used_count ?? 0),
+                        'usage_limit' => $pr->usage_limit,
+                        'is_live'     => $isLive,
+                    ];
+                }
+            }
+        }
+
+        $promoAnalytics = [
+            'discounted_trx_count'          => (int) ($promoAgg->disc_count ?? 0),
+            'total_discount_given'          => round($totalDiscGiven),
+            'total_points_discount'         => round($totalPtsDisc),
+            'combined_discount'             => round($combinedDisc),
+            'online_coupon_discount'        => round($onlineCouponDisc),
+            'discounted_revenue'            => round($discRev),
+            'discounted_profit'             => round($discProfit),
+            'discounted_margin_percent'     => $discRev > 0 ? round(($discProfit / $discRev) * 100, 1) : 0.0,
+            'normal_margin_percent'         => $normalRev > 0 ? round(($normalProfit / $normalRev) * 100, 1) : 0.0,
+            'discount_rate_of_revenue'      => $activeRevenue > 0 ? round(($combinedDisc / $activeRevenue) * 100, 1) : 0.0,
+            'active_promos_count'           => $activePromosCount,
+            'total_promo_uses'              => $totalPromoUses,
+            'top_promos'                    => $promoRows,
+        ];
+
+        // 7c. Panel Audit Kebocoran (Loss & Shrinkage Control) & Scorecard Performa Kasir
+        $anomalyAgg = $baseQuery()
+            ->whereBetween('created_at', [$start, $end])
+            ->selectRaw("
+                SUM(CASE WHEN payment_status = 'cancelled' THEN 1 ELSE 0 END) as cancelled_count,
+                SUM(CASE WHEN payment_status = 'cancelled' THEN total_price ELSE 0 END) as cancelled_amount,
+                SUM(CASE WHEN payment_status != 'cancelled' AND total_cost > total_price THEN 1 ELSE 0 END) as neg_profit_count,
+                SUM(CASE WHEN payment_status != 'cancelled' AND total_cost > total_price THEN (total_cost - total_price) ELSE 0 END) as neg_profit_loss
+            ")
+            ->first();
+
+        $shrinkageEvents = 0;
+        $shrinkageValue = 0.0;
+        $topShrinkage = [];
+        if (\Illuminate\Support\Facades\Schema::hasTable('stock_adjustment_logs')) {
+            $shrinkBase = DB::table('stock_adjustment_logs')
+                ->leftJoin('products', 'stock_adjustment_logs.product_id', '=', 'products.id')
+                ->where('stock_adjustment_logs.type', 'adjustment')
+                ->where('stock_adjustment_logs.quantity_change', '<', 0)
+                ->where(function ($q) {
+                    $q->whereNull('stock_adjustment_logs.reference_type')
+                      ->orWhereNotIn('stock_adjustment_logs.reference_type', ['purchase', 'repack']);
+                })
+                ->whereBetween('stock_adjustment_logs.created_at', [$start, $end])
+                ->when($selectedLocation, fn($q) => $q->where('stock_adjustment_logs.location_id', $selectedLocation->id));
+
+            $shrinkAgg = (clone $shrinkBase)
+                ->selectRaw('COUNT(stock_adjustment_logs.id) as events, SUM(ABS(stock_adjustment_logs.quantity_change) * COALESCE(products.cost_price, 0)) as est_value')
+                ->first();
+
+            $shrinkageEvents = (int) ($shrinkAgg->events ?? 0);
+            $shrinkageValue  = (float) ($shrinkAgg->est_value ?? 0);
+
+            if ($shrinkageEvents > 0) {
+                $topShrinkage = (clone $shrinkBase)
+                    ->select(
+                        'products.name as product_name',
+                        'products.price_unit as price_unit',
+                        'stock_adjustment_logs.quantity_change',
+                        'stock_adjustment_logs.notes',
+                        'stock_adjustment_logs.created_at',
+                        DB::raw('ABS(stock_adjustment_logs.quantity_change) * COALESCE(products.cost_price, 0) as est_value')
+                    )
+                    ->orderByDesc('est_value')
+                    ->limit(3)
+                    ->get()
+                    ->map(fn($r) => [
+                        'product_name' => $r->product_name ?: 'Produk Terhapus',
+                        'qty_change'   => (float) $r->quantity_change,
+                        'price_unit'   => $r->price_unit ?: 'pcs',
+                        'est_value'    => round((float) $r->est_value),
+                        'notes'        => trim((string) ($r->notes ?? '')),
+                        'date'         => $r->created_at ? \Carbon\Carbon::parse($r->created_at)->format('d M H:i') : '-',
+                    ])
+                    ->all();
+            }
+        }
+
+        $repackCount = 0;
+        if (\Illuminate\Support\Facades\Schema::hasTable('repack_logs')) {
+            $repackCount = (int) \App\Models\RepackLog::query()
+                ->whereBetween('created_at', [$start, $end])
+                ->when($selectedLocation, fn($q) => $q->where('location_id', $selectedLocation->id))
+                ->count();
+        }
+
+        $lossAudit = [
+            'cancelled_count'      => (int) ($anomalyAgg->cancelled_count ?? 0),
+            'cancelled_amount'     => round((float) ($anomalyAgg->cancelled_amount ?? 0)),
+            'neg_profit_count'     => (int) ($anomalyAgg->neg_profit_count ?? 0),
+            'neg_profit_loss'      => round((float) ($anomalyAgg->neg_profit_loss ?? 0)),
+            'shrinkage_events'     => $shrinkageEvents,
+            'shrinkage_value'      => round($shrinkageValue),
+            'top_shrinkage'        => $topShrinkage,
+            'repack_count'         => $repackCount,
+            'total_discount_given' => round($totalDiscGiven),
+        ];
+
+        // Scorecard Performa Kasir / Operator (1 query agregasi)
+        $cashierRows = $baseQuery()
+            ->leftJoin('users', 'transactions.cashier_id', '=', 'users.id')
+            ->whereBetween('transactions.created_at', [$start, $end])
+            ->groupBy('transactions.cashier_id', 'users.name', 'users.branch')
+            ->selectRaw("
+                transactions.cashier_id,
+                COALESCE(users.name, 'Sistem / Admin') as cashier_name,
+                COALESCE(users.branch, '-') as cashier_branch,
+                SUM(CASE WHEN transactions.payment_status != 'cancelled' THEN 1 ELSE 0 END) as trx_count,
+                SUM(CASE WHEN transactions.payment_status != 'cancelled' THEN transactions.total_price ELSE 0 END) as omset,
+                SUM(CASE WHEN transactions.payment_status != 'cancelled' THEN (transactions.total_price - transactions.total_cost) ELSE 0 END) as gross_profit,
+                SUM(CASE WHEN transactions.payment_status != 'cancelled' THEN COALESCE(transactions.discount, 0) ELSE 0 END) as discount_total,
+                SUM(CASE WHEN transactions.payment_status != 'cancelled' AND COALESCE(transactions.discount, 0) > 0 THEN 1 ELSE 0 END) as discount_count,
+                SUM(CASE WHEN transactions.payment_status = 'cancelled' THEN 1 ELSE 0 END) as cancelled_count,
+                SUM(CASE WHEN transactions.payment_status = 'cancelled' THEN transactions.total_price ELSE 0 END) as cancelled_amount
+            ")
+            ->orderByDesc('omset')
+            ->limit(10)
+            ->get();
+
+        $cashierScorecard = $cashierRows->map(function ($row) use ($activeRevenue) {
+            $omset = (float) ($row->omset ?? 0);
+            $count = (int) ($row->trx_count ?? 0);
+            return [
+                'name'             => $row->cashier_name,
+                'branch'           => $row->cashier_branch,
+                'trx_count'        => $count,
+                'omset'            => round($omset),
+                'gross_profit'     => round((float) ($row->gross_profit ?? 0)),
+                'aov'              => $count > 0 ? round($omset / $count) : 0,
+                'share_percent'    => $activeRevenue > 0 ? round(($omset / $activeRevenue) * 100, 1) : 0.0,
+                'discount_total'   => round((float) ($row->discount_total ?? 0)),
+                'discount_count'   => (int) ($row->discount_count ?? 0),
+                'cancelled_count'  => (int) ($row->cancelled_count ?? 0),
+                'cancelled_amount' => round((float) ($row->cancelled_amount ?? 0)),
+            ];
+        })->values()->all();
+
+        // 7d. Analisis Visual Jam Ramai & Hari Ramai (Peak Hours Heatmap — Cache 10 menit, 2 query agregasi)
+        $peakCacheKey = 'owner_peak_v1_' . md5(($selectedBranch ?? 'all') . '_' . $selectedChannel . '_' . $filterType . '_' . $start->format('Y-m-d') . '_' . $end->format('Y-m-d'));
+        $peakHoursAnalytics = Cache::remember($peakCacheKey, 600, function () use ($baseQuery, $start, $end, $filterType, $titleLabel) {
+            // 1. Distribusi per Jam pada periode aktif
+            $hourlyRows = $baseQuery()
+                ->whereBetween('created_at', [$start, $end])
+                ->where('payment_status', '!=', 'cancelled')
+                ->selectRaw('HOUR(created_at) as hr, COUNT(id) as trx_count, SUM(total_price) as omset')
+                ->groupBy('hr')
+                ->get()
+                ->keyBy('hr');
+
+            $hourlyBars = [];
+            $maxHourCount = 0;
+            $peakHour = null;
+            $quietHour = null;
+
+            for ($h = 8; $h <= 21; $h++) {
+                $row = $hourlyRows->get($h);
+                $cnt = (int) ($row->trx_count ?? 0);
+                $oms = round((float) ($row->omset ?? 0));
+                if ($cnt > $maxHourCount) {
+                    $maxHourCount = $cnt;
+                }
+                $hourlyBars[] = [
+                    'hour'       => $h,
+                    'label'      => sprintf('%02d:00', $h),
+                    'short'      => sprintf('%02d', $h),
+                    'range'      => sprintf('%02d:00–%02d:59', $h, $h),
+                    'count'      => $cnt,
+                    'omset'      => $oms,
+                    'height_pct' => 0,
+                    'is_peak'    => false,
+                ];
+            }
+
+            foreach ($hourlyBars as &$hb) {
+                $hb['height_pct'] = $maxHourCount > 0 ? round(($hb['count'] / $maxHourCount) * 100) : 0;
+                if ($maxHourCount > 0 && $hb['count'] === $maxHourCount && $peakHour === null) {
+                    $hb['is_peak'] = true;
+                    $peakHour = $hb;
+                }
+                // Cari jam paling sepi pada jam operasional utama (08:00–20:00) jika sudah ada transaksi
+                if ($maxHourCount > 0 && $hb['hour'] <= 20) {
+                    if ($quietHour === null || $hb['count'] < $quietHour['count']) {
+                        $quietHour = $hb;
+                    }
+                }
+            }
+            unset($hb);
+
+            // 2. Heatmap Hari (Senin–Minggu) x Sesi Shift (Pagi, Siang, Sore, Malam)
+            $hmStart = ($filterType === 'harian') ? $end->copy()->subDays(29)->startOfDay() : $start->copy();
+            $hmEnd   = $end->copy();
+            $hmLabel = ($filterType === 'harian') ? 'Pola 30 Hari Terakhir' : $titleLabel;
+
+            $hmRows = $baseQuery()
+                ->whereBetween('created_at', [$hmStart, $hmEnd])
+                ->where('payment_status', '!=', 'cancelled')
+                ->selectRaw('DAYOFWEEK(created_at) as dow, HOUR(created_at) as hr, COUNT(id) as trx_count, SUM(total_price) as omset')
+                ->groupBy('dow', 'hr')
+                ->get();
+
+            // Mapping MySQL DAYOFWEEK (2=Senin ... 7=Sabtu, 1=Minggu)
+            $dayOrder = [
+                2 => 'Senin',
+                3 => 'Selasa',
+                4 => 'Rabu',
+                5 => 'Kamis',
+                6 => 'Jumat',
+                7 => 'Sabtu',
+                1 => 'Minggu',
+            ];
+
+            $matrix = [];
+            foreach ($dayOrder as $dow => $dName) {
+                $matrix[$dow] = [
+                    'day'   => $dName,
+                    'total' => 0,
+                    'omset' => 0.0,
+                    'slots' => [
+                        'pagi'  => ['count' => 0, 'omset' => 0.0, 'intensity' => 0.0],
+                        'siang' => ['count' => 0, 'omset' => 0.0, 'intensity' => 0.0],
+                        'sore'  => ['count' => 0, 'omset' => 0.0, 'intensity' => 0.0],
+                        'malam' => ['count' => 0, 'omset' => 0.0, 'intensity' => 0.0],
+                    ],
+                ];
+            }
+
+            foreach ($hmRows as $r) {
+                $dow = (int) $r->dow;
+                $hr  = (int) $r->hr;
+                $cnt = (int) $r->trx_count;
+                $oms = (float) $r->omset;
+                if (!isset($matrix[$dow])) {
+                    continue;
+                }
+
+                if ($hr < 12) {
+                    $slot = 'pagi';
+                } elseif ($hr < 15) {
+                    $slot = 'siang';
+                } elseif ($hr < 18) {
+                    $slot = 'sore';
+                } else {
+                    $slot = 'malam';
+                }
+
+                $matrix[$dow]['slots'][$slot]['count'] += $cnt;
+                $matrix[$dow]['slots'][$slot]['omset'] += $oms;
+                $matrix[$dow]['total'] += $cnt;
+                $matrix[$dow]['omset'] += $oms;
+            }
+
+            $maxSlotCount = 0;
+            $peakDay = null;
+            foreach ($matrix as $dayRow) {
+                if ($dayRow['total'] > 0 && ($peakDay === null || $dayRow['total'] > $peakDay['total'])) {
+                    $peakDay = ['day' => $dayRow['day'], 'total' => $dayRow['total'], 'omset' => round($dayRow['omset'])];
+                }
+                foreach ($dayRow['slots'] as $s) {
+                    if ($s['count'] > $maxSlotCount) {
+                        $maxSlotCount = $s['count'];
+                    }
+                }
+            }
+
+            foreach ($matrix as &$dayRow) {
+                $dayRow['omset'] = round($dayRow['omset']);
+                foreach ($dayRow['slots'] as &$s) {
+                    $s['omset'] = round($s['omset']);
+                    $s['intensity'] = ($maxSlotCount > 0 && $s['count'] > 0)
+                        ? round(max(0.14, ($s['count'] / $maxSlotCount) * 0.92), 2)
+                        : 0.0;
+                }
+                unset($s);
+            }
+            unset($dayRow);
+
+            return [
+                'hourly'         => $hourlyBars,
+                'max_hour_count' => $maxHourCount,
+                'peak_hour'      => $peakHour,
+                'quiet_hour'     => $quietHour,
+                'peak_day'       => $peakDay,
+                'heatmap_label'  => $hmLabel,
+                'heatmap_rows'   => array_values($matrix),
+            ];
+        });
+
+        // 7e. Pelacakan Tanggal Kadaluarsa per Batch Pembelian (Near-Expiry Alert 60/30 Hari — Cache 10 menit)
+        $expCacheKey = 'owner_expiry_v1_v' . \App\Support\PosCache::productsVersion() . '_loc_' . ($selectedLocation ? $selectedLocation->id : 'all');
+        $expiryAlerts = Cache::remember($expCacheKey, 600, function () use ($selectedLocation) {
+            $hasCol = \Illuminate\Support\Facades\Schema::hasTable('purchase_items')
+                && \Illuminate\Support\Facades\Schema::hasColumn('purchase_items', 'expired_date');
+
+            if (!$hasCol) {
+                return [
+                    'column_ready'   => false,
+                    'expired_count'  => 0,
+                    'critical_count' => 0,
+                    'warning_count'  => 0,
+                    'total_alerts'   => 0,
+                    'items'          => [],
+                ];
+            }
+
+            $today = \Carbon\Carbon::today();
+            $lookbackStart = $today->copy()->subDays(180)->toDateString();
+            $warningCutoff = $today->copy()->addDays(60)->toDateString();
+
+            $rows = DB::table('purchase_items')
+                ->join('purchases', 'purchase_items.purchase_id', '=', 'purchases.id')
+                ->join('products', 'purchase_items.product_id', '=', 'products.id')
+                ->leftJoin('stock_locations', 'purchases.location_id', '=', 'stock_locations.id')
+                ->leftJoin('product_stocks', function ($join) {
+                    $join->on('product_stocks.product_id', '=', 'purchase_items.product_id')
+                         ->on('product_stocks.location_id', '=', 'purchases.location_id');
+                })
+                ->whereNotNull('purchase_items.expired_date')
+                ->whereBetween('purchase_items.expired_date', [$lookbackStart, $warningCutoff])
+                ->where('products.is_active', true)
+                ->whereRaw('COALESCE(product_stocks.stock, products.stock, 0) > 0')
+                ->when($selectedLocation, fn($q) => $q->where('purchases.location_id', $selectedLocation->id))
+                ->select(
+                    'purchase_items.id',
+                    'purchase_items.product_name',
+                    'purchase_items.quantity as batch_qty',
+                    'purchase_items.unit as batch_unit',
+                    'purchase_items.expired_date',
+                    'purchases.purchase_code',
+                    'purchases.supplier_name',
+                    'products.price_unit',
+                    DB::raw('COALESCE(stock_locations.name, "Gudang / Pusat") as location_name'),
+                    DB::raw('COALESCE(product_stocks.stock, products.stock, 0) as current_stock')
+                )
+                ->orderBy('purchase_items.expired_date', 'asc')
+                ->limit(40)
+                ->get();
+
+            $expiredCount = 0;
+            $criticalCount = 0;
+            $warningCount = 0;
+            $items = [];
+
+            foreach ($rows as $row) {
+                $expDate = \Carbon\Carbon::parse($row->expired_date)->startOfDay();
+                $daysLeft = (int) $today->diffInDays($expDate, false);
+
+                if ($daysLeft < 0) {
+                    $expiredCount++;
+                    $urgency = 'expired';
+                } elseif ($daysLeft <= 30) {
+                    $criticalCount++;
+                    $urgency = 'critical';
+                } else {
+                    $warningCount++;
+                    $urgency = 'warning';
+                }
+
+                if (count($items) < 8) {
+                    $items[] = [
+                        'product_name'  => $row->product_name,
+                        'purchase_code' => $row->purchase_code,
+                        'supplier_name' => $row->supplier_name ?: '-',
+                        'location_name' => $row->location_name,
+                        'batch_qty'     => round((float) $row->batch_qty, 2),
+                        'batch_unit'    => $row->batch_unit ?: ($row->price_unit ?: 'pcs'),
+                        'current_stock' => round((float) $row->current_stock, 2),
+                        'price_unit'    => $row->price_unit ?: 'pcs',
+                        'expired_label' => $expDate->format('d M Y'),
+                        'days_left'     => $daysLeft,
+                        'urgency'       => $urgency,
+                    ];
+                }
+            }
+
+            return [
+                'column_ready'   => true,
+                'expired_count'  => $expiredCount,
+                'critical_count' => $criticalCount,
+                'warning_count'  => $warningCount,
+                'total_alerts'   => $expiredCount + $criticalCount + $warningCount,
+                'items'          => $items,
+            ];
+        });
+
         $memberAnalytics = null;
         if (\Illuminate\Support\Facades\Schema::hasTable('members')) {
             $memberTxStats = $baseQuery()
@@ -1066,12 +1889,22 @@ class DashboardController extends Controller
             'aovGrowthPercent',
             'retailStats',
             'wholesaleStats',
+            'onlineStats',
+            'onlineFunnel',
             'paymentBreakdown',
             'cashRealizationPercent',
             'branchScorecard',
             'inventoryMetrics',
             'activeOverhead',
-            'memberAnalytics'
+            'memberAnalytics',
+            'cashflowSummary',
+            'agingSummary',
+            'profitabilityAnalytics',
+            'promoAnalytics',
+            'lossAudit',
+            'cashierScorecard',
+            'peakHoursAnalytics',
+            'expiryAlerts'
         ));
     }
 
@@ -1149,11 +1982,76 @@ class DashboardController extends Controller
     }
 
     /**
-     * Normalize requested sales channel filter ('all', 'retail', 'wholesale').
+     * Ambil stok produk aktif dari product_stocks sesuai cabang terpilih (atau gabungan semua cabang).
+     */
+    private function fetchBranchScopedProductStocks(?\App\Models\StockLocation $selectedLocation)
+    {
+        $hasProductStocks = \Illuminate\Support\Facades\Schema::hasTable('product_stocks')
+            && \App\Models\ProductStock::exists();
+
+        if ($hasProductStocks) {
+            if ($selectedLocation) {
+                return DB::table('products')
+                    ->leftJoin('product_stocks', function ($join) use ($selectedLocation) {
+                        $join->on('products.id', '=', 'product_stocks.product_id')
+                             ->where('product_stocks.location_id', '=', $selectedLocation->id);
+                    })
+                    ->where('products.is_active', true)
+                    ->select(
+                        'products.id',
+                        'products.name',
+                        'products.sku',
+                        'products.category',
+                        'products.price_unit',
+                        'products.cost_price',
+                        'products.selling_price',
+                        'products.is_bundle',
+                        DB::raw('COALESCE(product_stocks.stock, 0) as stock')
+                    )
+                    ->orderBy('stock', 'asc')
+                    ->get();
+            }
+
+            return DB::table('products')
+                ->leftJoin('product_stocks', 'products.id', '=', 'product_stocks.product_id')
+                ->where('products.is_active', true)
+                ->groupBy(
+                    'products.id',
+                    'products.name',
+                    'products.sku',
+                    'products.category',
+                    'products.price_unit',
+                    'products.cost_price',
+                    'products.selling_price',
+                    'products.is_bundle'
+                )
+                ->select(
+                    'products.id',
+                    'products.name',
+                    'products.sku',
+                    'products.category',
+                    'products.price_unit',
+                    'products.cost_price',
+                    'products.selling_price',
+                    'products.is_bundle',
+                    DB::raw('COALESCE(SUM(product_stocks.stock), 0) as stock')
+                )
+                ->orderBy('stock', 'asc')
+                ->get();
+        }
+
+        return Product::where('is_active', true)
+            ->select('id', 'name', 'sku', 'category', 'price_unit', 'cost_price', 'selling_price', 'is_bundle', 'stock')
+            ->orderBy('stock', 'asc')
+            ->get();
+    }
+
+    /**
+     * Normalize requested sales channel filter ('all', 'retail', 'wholesale', 'online').
      */
     private function normalizeChannel(?string $channel): string
     {
-        return in_array($channel, ['retail', 'wholesale'], true) ? $channel : 'all';
+        return in_array($channel, ['retail', 'wholesale', 'online'], true) ? $channel : 'all';
     }
 
     /**
@@ -1164,6 +2062,7 @@ class DashboardController extends Controller
         return match ($channel) {
             'retail' => 'Retail POS (Kasir)',
             'wholesale' => 'Wholesale (Partai)',
+            'online' => 'Online Shop (/shop)',
             default => 'Semua Saluran',
         };
     }
@@ -1176,10 +2075,19 @@ class DashboardController extends Controller
         if ($channel === 'wholesale') {
             return $query->where('transaction_type', 'wholesale');
         }
+        if ($channel === 'online') {
+            return $query->where(function ($q) {
+                $q->where('transaction_type', 'online')
+                  ->orWhere('transaction_code', 'like', 'TRX-ONL-%');
+            });
+        }
         if ($channel === 'retail') {
             return $query->where(function ($q) {
-                $q->where('transaction_type', '!=', 'wholesale')
-                  ->orWhereNull('transaction_type');
+                $q->whereNull('transaction_type')
+                  ->orWhereNotIn('transaction_type', ['wholesale', 'online']);
+            })->where(function ($q) {
+                $q->whereNull('transaction_code')
+                  ->orWhere('transaction_code', 'not like', 'TRX-ONL-%');
             });
         }
         return $query;
@@ -1468,6 +2376,168 @@ class DashboardController extends Controller
     {
         $formatted = rtrim(rtrim(number_format($qty, 2, ',', '.'), '0'), ',');
         return ($formatted === '' ? '0' : $formatted) . ' ' . $unit;
+    }
+
+    /**
+     * Single-pass profitability analytics: Category Profitability, Top Profit Products, and Thin-Margin Alerts.
+     *
+     * @return array{categories: array<int, array<string, mixed>>, top_profit: array<int, array<string, mixed>>, thin_margin: array<int, array<string, mixed>>, missing_cost_count: int}
+     */
+    private function buildProfitabilityAnalytics($transactions): array
+    {
+        if (!$transactions || $transactions->isEmpty()) {
+            return [
+                'categories'         => [],
+                'top_profit'         => [],
+                'thin_margin'        => [],
+                'missing_cost_count' => 0,
+            ];
+        }
+
+        $productsByName = \App\Models\Product::query()
+            ->select('id', 'name', 'category', 'price_unit', 'selling_price', 'cost_price')
+            ->get()
+            ->groupBy(fn($p) => mb_strtolower(trim((string) $p->name)));
+
+        $productAgg = [];
+        $categoryAgg = [];
+
+        foreach ($transactions as $trx) {
+            $parsedItems = $this->parseSummaryItems($trx->items_summary);
+            if (empty($parsedItems)) {
+                continue;
+            }
+
+            $seenProdInTrx = [];
+            $seenCatInTrx = [];
+
+            foreach ($parsedItems as $pi) {
+                $name = $pi['name'];
+                $nameKey = mb_strtolower(trim($name));
+                $variants = $productsByName->get($nameKey, collect());
+                $matched = $this->matchProductVariant($variants, $pi['raw_unit'], $pi['unit_group']);
+                $calc = $this->computeItemFinancials($pi['qty'], $pi['raw_unit'], $pi['explicit_price'], $matched);
+
+                $rev = (float) $calc['line_revenue'];
+                $cost = (float) $calc['line_cost'];
+                $profit = $rev - $cost;
+                $hasMissingCost = !$matched || (float) $matched->cost_price <= 0;
+
+                $rawCategory = trim((string) ($matched?->category ?? 'Lainnya'));
+                $catLabel = $rawCategory !== '' ? \Illuminate\Support\Str::title($rawCategory) : 'Lainnya';
+                $catKey = mb_strtolower($catLabel);
+
+                if (!isset($productAgg[$nameKey])) {
+                    $productAgg[$nameKey] = [
+                        'name'             => $name,
+                        'category'         => $catLabel,
+                        'revenue'          => 0.0,
+                        'cost'             => 0.0,
+                        'profit'           => 0.0,
+                        'count'            => 0,
+                        'units'            => [],
+                        'has_missing_cost' => $hasMissingCost,
+                    ];
+                }
+                $productAgg[$nameKey]['revenue'] += $rev;
+                $productAgg[$nameKey]['cost'] += $cost;
+                $productAgg[$nameKey]['profit'] += $profit;
+                if ($hasMissingCost) {
+                    $productAgg[$nameKey]['has_missing_cost'] = true;
+                }
+                if (!isset($seenProdInTrx[$nameKey])) {
+                    $productAgg[$nameKey]['count']++;
+                    $seenProdInTrx[$nameKey] = true;
+                }
+                $uKey = $calc['display_unit'];
+                $productAgg[$nameKey]['units'][$uKey] = ($productAgg[$nameKey]['units'][$uKey] ?? 0.0) + $calc['display_qty'];
+
+                if (!isset($categoryAgg[$catKey])) {
+                    $categoryAgg[$catKey] = [
+                        'category'  => $catLabel,
+                        'revenue'   => 0.0,
+                        'cost'      => 0.0,
+                        'profit'    => 0.0,
+                        'trx_count' => 0,
+                    ];
+                }
+                $categoryAgg[$catKey]['revenue'] += $rev;
+                $categoryAgg[$catKey]['cost'] += $cost;
+                $categoryAgg[$catKey]['profit'] += $profit;
+                if (!isset($seenCatInTrx[$catKey])) {
+                    $categoryAgg[$catKey]['trx_count']++;
+                    $seenCatInTrx[$catKey] = true;
+                }
+            }
+        }
+
+        $totalCatRev = array_sum(array_column($categoryAgg, 'revenue'));
+        $totalCatProfit = array_sum(array_map(fn($c) => max(0.0, $c['profit']), $categoryAgg));
+
+        $categories = [];
+        foreach ($categoryAgg as $c) {
+            $rev = round($c['revenue']);
+            $profit = round($c['profit']);
+            $categories[] = [
+                'category'       => $c['category'],
+                'revenue'        => $rev,
+                'profit'         => $profit,
+                'margin_percent' => $rev > 0 ? round(($profit / $rev) * 100, 1) : 0.0,
+                'revenue_share'  => $totalCatRev > 0 ? round(($rev / $totalCatRev) * 100, 1) : 0.0,
+                'profit_share'   => ($totalCatProfit > 0 && $profit > 0) ? round(($profit / $totalCatProfit) * 100, 1) : 0.0,
+                'trx_count'      => $c['trx_count'],
+            ];
+        }
+        usort($categories, fn($a, $b) => $b['profit'] <=> $a['profit']);
+
+        $formattedProducts = [];
+        $missingCostCount = 0;
+        foreach ($productAgg as $p) {
+            $rev = round($p['revenue']);
+            $profit = round($p['profit']);
+            $margin = $rev > 0 ? round(($profit / $rev) * 100, 1) : 0.0;
+            $qtyParts = [];
+            foreach ($p['units'] as $unit => $qty) {
+                $qtyParts[] = $this->formatBestSellerQtyText($qty, $unit);
+            }
+            if ($p['has_missing_cost']) {
+                $missingCostCount++;
+            }
+            $formattedProducts[] = [
+                'name'             => $p['name'],
+                'category'         => $p['category'],
+                'qty_display'      => implode(' + ', $qtyParts),
+                'count'            => $p['count'],
+                'revenue'          => $rev,
+                'profit'           => $profit,
+                'margin_percent'   => $margin,
+                'has_missing_cost' => $p['has_missing_cost'],
+            ];
+        }
+
+        // Top 5 produk paling menguntungkan (hanya yang modalnya valid > 0 agar tidak bias)
+        $validCostProducts = array_values(array_filter($formattedProducts, fn($p) => !$p['has_missing_cost'] && $p['revenue'] > 0));
+        usort($validCostProducts, fn($a, $b) => $b['profit'] <=> $a['profit']);
+        $topProfit = array_slice($validCostProducts, 0, 5);
+
+        // Produk margin tipis (<15%) atau HPP belum diisi / rugi
+        $thinCandidates = array_values(array_filter($formattedProducts, function ($p) {
+            return $p['revenue'] > 0 && ($p['has_missing_cost'] || $p['margin_percent'] < 15.0);
+        }));
+        usort($thinCandidates, function ($a, $b) {
+            if ($a['has_missing_cost'] !== $b['has_missing_cost']) {
+                return $a['has_missing_cost'] ? 1 : -1; // Prioritaskan margin tipis riil dulu, lalu HPP kosong
+            }
+            return $a['margin_percent'] <=> $b['margin_percent'];
+        });
+        $thinMargin = array_slice($thinCandidates, 0, 5);
+
+        return [
+            'categories'         => array_slice($categories, 0, 8),
+            'top_profit'         => $topProfit,
+            'thin_margin'        => $thinMargin,
+            'missing_cost_count' => $missingCostCount,
+        ];
     }
 
     private function getBestSellers($transactions, $limit = 5)
@@ -2841,11 +3911,13 @@ class DashboardController extends Controller
                 $activeStats = $baseQuery()
                     ->selectRaw('SUM(total_price) as omset, SUM(total_price - total_cost) as gross_profit, COUNT(id) as count, AVG(total_price) as aov')
                     ->whereBetween('created_at', [$start, $end])
+                    ->where('payment_status', '!=', 'cancelled')
                     ->first();
 
                 $comparisonStats = $baseQuery()
                     ->selectRaw('SUM(total_price) as omset, SUM(total_price - total_cost) as gross_profit, COUNT(id) as count, AVG(total_price) as aov')
                     ->whereBetween('created_at', [$comparisonStart, $comparisonEnd])
+                    ->where('payment_status', '!=', 'cancelled')
                     ->first();
 
                 $aiBranchCount = max(1, \App\Models\User::where('role', 'kasir')->whereNotNull('branch')->where('branch', '<>', '')->distinct('branch')->count('branch'));
@@ -2904,17 +3976,28 @@ class DashboardController extends Controller
                     $bestSellersStr = "Tidak ada penjualan pada periode ini.\n";
                 }
 
-                // Get low stock products
-                $lowStockProducts = Product::where('stock', '<=', 10)
-                    ->select('name', 'stock')
-                    ->take(10)
-                    ->get();
+                // Get low stock products (akurat per cabang terpilih dari product_stocks)
+                $aiLocation = ($selectedBranch && $selectedBranch !== '')
+                    ? \App\Models\StockLocation::findByBranchName($selectedBranch)
+                    : null;
+                $aiStockRows = $this->fetchBranchScopedProductStocks($aiLocation);
+
                 $lowStockStr = '';
-                foreach ($lowStockProducts as $lp) {
-                    $lowStockStr .= "- {$lp['name']}: sisa stok " . number_format($lp['stock'], 2) . "\n";
+                $lowCount = 0;
+                foreach ($aiStockRows as $lp) {
+                    $qty = (float) ($lp->stock ?? 0);
+                    $unit = strtolower(trim((string) ($lp->price_unit ?? 'pcs')));
+                    $threshold = $unit === 'gram' ? 1000.0 : 10.0;
+                    if ($qty <= $threshold) {
+                        $lowStockStr .= "- {$lp->name}: sisa stok " . number_format($qty, 2) . " {$lp->price_unit}\n";
+                        $lowCount++;
+                        if ($lowCount >= 10) {
+                            break;
+                        }
+                    }
                 }
                 if (empty($lowStockStr)) {
-                    $lowStockStr = "Semua produk memiliki stok aman (> 10 pcs).\n";
+                    $lowStockStr = "Semua produk memiliki stok aman.\n";
                 }
 
                 // ── Build prompt & gather data based on selected skill ─────
@@ -3088,13 +4171,10 @@ class DashboardController extends Controller
                 // SKILL: restock — Saran Restok Cerdas
                 // ────────────────────────────────────────────────────────────
                 } elseif ($skill === 'restock') {
-                    $soldTrx     = $baseQuery()->whereBetween('created_at', [$start, $end])->get();
+                    $soldTrx     = $baseQuery()->whereBetween('created_at', [$start, $end])->where('payment_status', '!=', 'cancelled')->get();
                     $soldSummary = $this->getBestSellers($soldTrx, 100);
 
-                    $allProducts = Product::select('name', 'stock', 'category', 'cost_price', 'selling_price')
-                        ->where('is_bundle', false)
-                        ->orderBy('stock')
-                        ->get();
+                    $allProducts = $aiStockRows->filter(fn($p) => empty($p->is_bundle))->sortBy('stock');
 
                     $restockStr = '';
                     $safeStr    = '';
@@ -3106,16 +4186,20 @@ class DashboardController extends Controller
                                 break;
                             }
                         }
-                        $status  = $prod->stock <= 0 ? 'HABIS' : ($prod->stock <= 10 ? 'KRITIS' : ($prod->stock <= 30 ? 'RENDAH' : 'AMAN'));
-                        $line    = "- {$prod->name} ({$prod->category}): Stok={$prod->stock} | Terjual={$soldQty} | Status={$status}\n";
-                        if ($prod->stock <= 30) {
+                        $unit = strtolower(trim((string) ($prod->price_unit ?? 'pcs')));
+                        $isGram = $unit === 'gram';
+                        $critLimit = $isGram ? 1000 : 10;
+                        $lowLimit  = $isGram ? 3000 : 30;
+                        $status  = $prod->stock <= 0 ? 'HABIS' : ($prod->stock <= $critLimit ? 'KRITIS' : ($prod->stock <= $lowLimit ? 'RENDAH' : 'AMAN'));
+                        $line    = "- {$prod->name} ({$prod->category}): Stok={$prod->stock} {$prod->price_unit} | Terjual={$soldQty} | Status={$status}\n";
+                        if ($prod->stock <= $lowLimit) {
                             $restockStr .= $line;
                         } else {
                             $safeStr .= $line;
                         }
                     }
                     if (empty(trim($restockStr))) {
-                        $restockStr = "Semua produk memiliki stok di atas 30 unit.\n";
+                        $restockStr = "Semua produk memiliki stok aman.\n";
                     }
 
                     $geminiPrompt = "Anda adalah Manajer Inventori & Supply Chain profesional untuk Pusat Kurma.\n"
@@ -3135,14 +4219,10 @@ class DashboardController extends Controller
                 // SKILL: slow_moving — Analisis Produk Slow-Moving
                 // ────────────────────────────────────────────────────────────
                 } elseif ($skill === 'slow_moving') {
-                    $soldTrx     = $baseQuery()->whereBetween('created_at', [$start, $end])->get();
+                    $soldTrx     = $baseQuery()->whereBetween('created_at', [$start, $end])->where('payment_status', '!=', 'cancelled')->get();
                     $soldSummary = $this->getBestSellers($soldTrx, 100);
 
-                    $allProducts = Product::select('name', 'stock', 'category', 'selling_price', 'cost_price')
-                        ->where('is_bundle', false)
-                        ->where('stock', '>', 0)
-                        ->orderBy('stock', 'desc')
-                        ->get();
+                    $allProducts = $aiStockRows->filter(fn($p) => empty($p->is_bundle) && (float) $p->stock > 0)->sortByDesc('stock');
 
                     $avgSalesCount = count($soldSummary) > 0
                         ? array_sum(array_column($soldSummary, 'count')) / count($soldSummary)

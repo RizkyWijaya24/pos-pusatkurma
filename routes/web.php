@@ -97,8 +97,10 @@ Route::middleware('auth')->group(function () {
 
         // Product CRUD
         Route::post('/products', [\App\Http\Controllers\ProductController::class, 'store'])->name('products.store');
+        Route::post('/products/owner-whatsapp', [\App\Http\Controllers\ProductController::class, 'saveOwnerWhatsapp'])->name('products.owner-whatsapp');
         Route::post('/products/{product}', [\App\Http\Controllers\ProductController::class, 'update'])->name('products.update');
         Route::post('/products/{product}/toggle-active', [\App\Http\Controllers\ProductController::class, 'toggleActive'])->name('products.toggle-active');
+        Route::post('/products/{product}/quick-set-price', [\App\Http\Controllers\ProductController::class, 'quickSetPrice'])->name('products.quick-set-price');
         Route::delete('/products/{product}', [\App\Http\Controllers\ProductController::class, 'destroy'])->name('products.destroy');
 
         // Fast Photo Upload
@@ -231,6 +233,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/stock-report', [\App\Http\Controllers\StockReportController::class, 'index'])->name('stock-report');
         Route::get('/stock-report/export', [\App\Http\Controllers\StockReportController::class, 'export'])->name('stock-report.export');
         Route::get('/stock-adjustment-log', [\App\Http\Controllers\StockReportController::class, 'adjustmentLog'])->name('stock-adjustment-log');
+        Route::get('/product-logs', [\App\Http\Controllers\ProductActivityLogController::class, 'index'])->name('product-logs');
+        Route::get('/product-logs/export', [\App\Http\Controllers\ProductActivityLogController::class, 'export'])->name('product-logs.export');
         Route::get('/dead-stock', [\App\Http\Controllers\StockReportController::class, 'deadStock'])->name('dead-stock');
         Route::get('/dead-stock/export', [\App\Http\Controllers\StockReportController::class, 'exportDeadStock'])->name('dead-stock.export');
 

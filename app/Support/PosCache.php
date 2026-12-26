@@ -37,6 +37,7 @@ class PosCache
             Cache::forget('categories_for_kasir');
             Cache::forget('categories_sorted_name');
             Cache::forget('active_products_purchase_form');
+            Cache::forget('active_products_purchase_form_v2');
             Cache::forget('products_for_transfer_form');
             Cache::forget('owner_inventory_metrics');
         };

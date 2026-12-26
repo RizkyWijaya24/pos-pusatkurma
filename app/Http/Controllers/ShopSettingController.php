@@ -21,12 +21,45 @@ class ShopSettingController extends Controller
 
         // Update visibilitas produk di shop
         if (isset($settings['active_product_ids_submitted'])) {
-            $activeIds = $request->input('settings.active_product_ids', []);
+            $activeIds = array_map('intval', (array) $request->input('settings.active_product_ids', []));
+
+            // Ambil hanya produk yang statusnya benar-benar berubah untuk dicatat di log
+            $turnedOn = !empty($activeIds)
+                ? Product::whereIn('id', $activeIds)->where('is_active_in_shop', false)->get(['id', 'name', 'sku', 'is_active_in_shop'])
+                : collect();
+            $turnedOff = !empty($activeIds)
+                ? Product::whereNotIn('id', $activeIds)->where('is_active_in_shop', true)->get(['id', 'name', 'sku', 'is_active_in_shop'])
+                : Product::where('is_active_in_shop', true)->get(['id', 'name', 'sku', 'is_active_in_shop']);
 
             // Set is_active_in_shop = true untuk produk yang dicentang
-            Product::whereIn('id', $activeIds)->update(['is_active_in_shop' => true]);
-            // Set is_active_in_shop = false untuk produk yang tidak dicentang
-            Product::whereNotIn('id', $activeIds)->update(['is_active_in_shop' => false]);
+            if (!empty($activeIds)) {
+                Product::whereIn('id', $activeIds)->update(['is_active_in_shop' => true]);
+                Product::whereNotIn('id', $activeIds)->update(['is_active_in_shop' => false]);
+            } else {
+                Product::query()->update(['is_active_in_shop' => false]);
+            }
+
+            if ($turnedOn->isNotEmpty()) {
+                \App\Models\ProductActivityLog::recordBatchFieldChange(
+                    $turnedOn,
+                    'is_active_in_shop',
+                    true,
+                    'status_changed',
+                    'shop_settings',
+                    'Diaktifkan di katalog /shop melalui Pengaturan Shop'
+                );
+            }
+            if ($turnedOff->isNotEmpty()) {
+                \App\Models\ProductActivityLog::recordBatchFieldChange(
+                    $turnedOff,
+                    'is_active_in_shop',
+                    false,
+                    'status_changed',
+                    'shop_settings',
+                    'Dinonaktifkan dari katalog /shop melalui Pengaturan Shop'
+                );
+            }
+
             \App\Support\PosCache::flushProducts();
 
             // Hapus keys ini agar tidak tersimpan di tabel settings

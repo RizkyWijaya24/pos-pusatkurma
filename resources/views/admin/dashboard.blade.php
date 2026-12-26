@@ -280,11 +280,26 @@
         categories: JSON.parse(document.getElementById('categories-data').textContent),
 
         // Product Form State
-        statusFilter: 'all', // 'all' | 'active' | 'inactive'
-        newProduct: { id: null, sku: '', name: '', category: 'Premium', cost_price: '', selling_price: '', reseller_price: '', price_unit: 'pcs', stock: '', weight_grams: 500, price_tiers: [], is_bundle: false, bundle_items: [], is_active: true, is_point_eligible: true },
+        statusFilter: 'all', // 'all' | 'active' | 'inactive' | 'draft'
+        newProduct: { id: null, sku: '', name: '', category: 'Premium', cost_price: '', selling_price: '', reseller_price: '', price_unit: 'pcs', stock: '', weight_grams: 500, price_tiers: [], is_bundle: false, bundle_items: [], is_active: true, is_point_eligible: true, is_draft: false },
         hasPriceTiers: false,
         costPriceMode: 'pct',   // 'pct' = persentase dari harga jual, 'manual' = isi sendiri
         costPricePct: 50,       // default 50% dari harga jual
+
+        // Draft Product & WhatsApp Owner Report State
+        ownerWhatsapp: @js($settings['owner_whatsapp'] ?? ''),
+        savingOwnerWa: false,
+        showDraftWaModal: false,
+        selectedDraftIds: [],
+        quickPriceModal: {
+            show: false,
+            product: null,
+            selling_price: '',
+            reseller_price: '',
+            activate: true,
+            activate_shop: false,
+            submitting: false,
+        },
         
         // Wholesale Form State
         wholesaleCustomersList: @js($wholesaleCustomers ?? []),
@@ -895,6 +910,7 @@
                 const isAct = p.is_active !== undefined ? Boolean(p.is_active) : true;
                 if (this.statusFilter === 'active' && !isAct) return false;
                 if (this.statusFilter === 'inactive' && isAct) return false;
+                if (this.statusFilter === 'draft' && !this.isDraftProduct(p)) return false;
 
                 return true;
             });
@@ -947,12 +963,200 @@
             });
         },
 
+        isDraftProduct(p) {
+            if (!p) return false;
+            const sell = parseFloat(p.selling_price) || 0;
+            const isAct = p.is_active !== undefined ? Boolean(p.is_active) : true;
+            return sell <= 0 && !isAct;
+        },
+
+        get draftProducts() {
+            return this.products.filter(p => this.isDraftProduct(p));
+        },
+
+        get selectedDraftProducts() {
+            return this.draftProducts.filter(p => this.selectedDraftIds.includes(p.id));
+        },
+
+        roundSuggestedPrice(amount) {
+            const num = Number(amount) || 0;
+            if (num <= 0) return 0;
+            return num >= 1000 ? Math.ceil(num / 500) * 500 : Math.ceil(num);
+        },
+
+        openDraftWaModal(singleProduct = null) {
+            if (singleProduct && singleProduct.id) {
+                this.selectedDraftIds = [singleProduct.id];
+            } else {
+                this.selectedDraftIds = this.draftProducts.map(p => p.id);
+            }
+            this.showDraftWaModal = true;
+        },
+
+        toggleSelectAllDrafts(selectAll) {
+            this.selectedDraftIds = selectAll ? this.draftProducts.map(p => p.id) : [];
+        },
+
+        toggleDraftSelection(id) {
+            if (this.selectedDraftIds.includes(id)) {
+                this.selectedDraftIds = this.selectedDraftIds.filter(item => item !== id);
+            } else {
+                this.selectedDraftIds = [...this.selectedDraftIds, id];
+            }
+        },
+
+        buildOwnerWaMessage(list) {
+            const items = Array.isArray(list) ? list : [];
+            if (items.length === 0) {
+                return 'Belum ada produk Draft yang dipilih.';
+            }
+            const lines = [
+                '*LAPORAN PRODUK BARU (DRAFT — MENUNGGU HARGA JUAL)*',
+                'Halo Owner, berikut daftar produk baru yang sudah tercatat modalnya & mohon penetapan harga jualnya:',
+                ''
+            ];
+            items.forEach((p, idx) => {
+                const cost = parseFloat(p.cost_price) || 0;
+                const unit = p.price_unit || 'pcs';
+                const sugg25 = this.roundSuggestedPrice(cost * 1.25);
+                const sugg30 = this.roundSuggestedPrice(cost * 1.30);
+
+                lines.push(`${idx + 1}. *${p.name}*`);
+                lines.push(`   • SKU: ${p.sku || '-'}`);
+                lines.push(`   • Kategori: ${p.category || '-'}`);
+                lines.push(`   • Harga Modal (HPP): ${this.formatRupiah(cost)} / ${unit}`);
+                lines.push(`   • Stok Saat Ini: ${this.formatStock(p.stock || 0, unit)}`);
+                if (cost > 0) {
+                    lines.push(`   • Saran Harga (+25%): ${this.formatRupiah(sugg25)} | (+30%): ${this.formatRupiah(sugg30)}`);
+                }
+                lines.push('');
+            });
+            lines.push('Mohon balas dengan harga jual masing-masing produk agar segera kami aktifkan ke Kasir & Katalog. Terima kasih!');
+            return lines.join('\n');
+        },
+
+        getOwnerWaUrl(list) {
+            const msg = this.buildOwnerWaMessage(list);
+            let phone = String(this.ownerWhatsapp || '').replace(/\D+/g, '');
+            if (phone.startsWith('0')) {
+                phone = '62' + phone.slice(1);
+            }
+            const encoded = encodeURIComponent(msg);
+            return phone ? `https://wa.me/${phone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+        },
+
+        async copyDraftWaMessage() {
+            const text = this.buildOwnerWaMessage(this.selectedDraftProducts);
+            try {
+                await navigator.clipboard.writeText(text);
+                this.showToast('Teks laporan WA berhasil disalin!', 'success');
+            } catch (e) {
+                this.showToast('Gagal menyalin otomatis. Silakan salin manual dari kotak pratinjau.', 'warning');
+            }
+        },
+
+        async saveOwnerWhatsapp() {
+            this.savingOwnerWa = true;
+            try {
+                const res = await fetch('{{ route("admin.products.owner-whatsapp") }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                    },
+                    body: JSON.stringify({ owner_whatsapp: this.ownerWhatsapp })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    this.ownerWhatsapp = data.owner_whatsapp || '';
+                    this.showToast(data.message, 'success');
+                } else {
+                    this.showToast(data.message || 'Gagal menyimpan nomor WA Owner', 'error');
+                }
+            } catch (e) {
+                this.showToast('Terjadi kesalahan jaringan saat menyimpan nomor WA Owner', 'error');
+            } finally {
+                this.savingOwnerWa = false;
+            }
+        },
+
+        openQuickPriceModal(product) {
+            if (!product) return;
+            this.quickPriceModal = {
+                show: true,
+                product: product,
+                selling_price: (parseFloat(product.selling_price) || 0) > 0 ? product.selling_price : '',
+                reseller_price: product.reseller_price ?? '',
+                activate: true,
+                activate_shop: false,
+                submitting: false,
+            };
+        },
+
+        applyQuickPriceMargin(pct) {
+            const cost = parseFloat(this.quickPriceModal.product?.cost_price) || 0;
+            if (cost <= 0) return;
+            this.quickPriceModal.selling_price = this.roundSuggestedPrice(cost * (1 + pct / 100));
+        },
+
+        async submitQuickPrice() {
+            const p = this.quickPriceModal.product;
+            if (!p || this.quickPriceModal.submitting) return;
+            const sell = parseInt(this.quickPriceModal.selling_price, 10) || 0;
+            const cost = parseInt(p.cost_price, 10) || 0;
+            if (sell <= 0) {
+                this.showToast('Harga jual wajib diisi lebih dari Rp 0!', 'warning');
+                return;
+            }
+            if (sell < cost) {
+                this.showToast('Harga jual (' + this.formatRupiah(sell) + ') tidak boleh lebih rendah dari modal (' + this.formatRupiah(cost) + ')!', 'error');
+                return;
+            }
+
+            this.quickPriceModal.submitting = true;
+            try {
+                const res = await fetch(`/admin/products/${p.id}/quick-set-price`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                    },
+                    body: JSON.stringify({
+                        selling_price: sell,
+                        reseller_price: this.quickPriceModal.reseller_price !== '' ? parseInt(this.quickPriceModal.reseller_price, 10) : null,
+                        activate: Boolean(this.quickPriceModal.activate),
+                        activate_shop: Boolean(this.quickPriceModal.activate && this.quickPriceModal.activate_shop),
+                    })
+                });
+                const data = await res.json();
+                if (res.ok && data.success && data.product) {
+                    const idx = this.products.findIndex(item => item.id === p.id);
+                    if (idx !== -1) {
+                        this.products[idx] = data.product;
+                    }
+                    this.selectedDraftIds = this.selectedDraftIds.filter(id => id !== p.id);
+                    this.quickPriceModal.show = false;
+                    this.showToast(data.message, 'success');
+                } else {
+                    this.showToast(data.message || 'Gagal menetapkan harga jual', 'error');
+                }
+            } catch (err) {
+                console.error(err);
+                this.showToast('Terjadi kesalahan jaringan', 'error');
+            } finally {
+                this.quickPriceModal.submitting = false;
+            }
+        },
+
         async toggleProductActive(product) {
             try {
                 const res = await fetch(`/admin/products/${product.id}/toggle-active`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
+                        'Accept': 'application/json',
                         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
                     }
                 });
@@ -961,7 +1165,10 @@
                     product.is_active = data.is_active;
                     this.showToast(data.message, 'success');
                 } else {
-                    this.showToast(data.message || 'Gagal mengubah status produk', 'error');
+                    this.showToast(data.message || 'Gagal mengubah status produk', data.is_draft ? 'warning' : 'error');
+                    if (data.is_draft) {
+                        this.openQuickPriceModal(product);
+                    }
                 }
             } catch (err) {
                 console.error(err);
@@ -1008,6 +1215,7 @@
 
         editProduct(product) {
             this.isEditing = true;
+            const isDraft = this.isDraftProduct(product);
             this.newProduct = {
                 id: product.id,
                 sku: product.sku,
@@ -1023,6 +1231,7 @@
                 is_bundle: product.is_bundle || false,
                 is_active: product.is_active !== undefined ? Boolean(product.is_active) : true,
                 is_point_eligible: product.is_point_eligible !== undefined ? Boolean(product.is_point_eligible) : true,
+                is_draft: isDraft,
                 bundle_items: product.bundle_items ? JSON.parse(JSON.stringify(product.bundle_items)).map(item => {
                     const matchedProd = this.products.find(p => p.id === item.product_id);
                     return {
@@ -1035,7 +1244,7 @@
             };
             this.hasPriceTiers = this.newProduct.price_tiers.length > 0;
             // When editing, pre-detect mode: check if cost_price is a round % of selling_price
-            if (product.selling_price > 0) {
+            if (!isDraft && product.selling_price > 0) {
                 const pct = Math.round((product.cost_price / product.selling_price) * 100);
                 if (pct > 0 && pct <= 99) {
                     this.costPriceMode = 'pct';
@@ -1157,7 +1366,7 @@
             this.capturedPhotoPreview = '';
             
             const defaultCategory = this.categories.length > 0 ? this.categories[0].name : '';
-            this.newProduct = { id: null, sku: '', name: '', category: defaultCategory, cost_price: '', selling_price: '', reseller_price: '', price_unit: 'pcs', stock: '', weight_grams: 500, price_tiers: [], is_bundle: false, bundle_items: [], is_active: true, is_point_eligible: true };
+            this.newProduct = { id: null, sku: '', name: '', category: defaultCategory, cost_price: '', selling_price: '', reseller_price: '', price_unit: 'pcs', stock: '', weight_grams: 500, price_tiers: [], is_bundle: false, bundle_items: [], is_active: true, is_point_eligible: true, is_draft: false };
             this.hasPriceTiers = false;
             this.costPriceMode = 'pct';
             this.costPricePct  = 50;
@@ -1278,11 +1487,18 @@
         },
 
         async saveProduct() {
-            // Sync cost_price from mode before validation
-            if (this.costPriceMode === 'pct') {
+            const isDraft = Boolean(this.newProduct.is_draft);
+            if (isDraft) {
+                this.costPriceMode = 'manual';
+                this.newProduct.selling_price = 0;
+                this.newProduct.is_active = false;
+            } else if (this.costPriceMode === 'pct') {
+                // Sync cost_price from mode before validation
                 this.newProduct.cost_price = this.effectiveCostPrice;
             }
-            if (!this.newProduct.name || this.newProduct.cost_price === '' || this.newProduct.selling_price === '' || (this.newProduct.stock === '' && !this.newProduct.is_bundle)) {
+
+            const missingSell = !isDraft && (this.newProduct.selling_price === '' || this.newProduct.selling_price === null);
+            if (!this.newProduct.name || this.newProduct.cost_price === '' || missingSell || (this.newProduct.stock === '' && !this.newProduct.is_bundle)) {
                 this.showToast('Silakan lengkapi semua kolom wajib!', 'warning');
                 return;
             }
@@ -1291,17 +1507,21 @@
                 return;
             }
 
-            // Validasi: Harga jual tidak boleh lebih rendah dari harga modal
-            const sellPrice = parseFloat(this.newProduct.selling_price) || 0;
+            // Validasi: Harga jual tidak boleh lebih rendah dari harga modal (kecuali mode Draft)
+            const sellPrice = isDraft ? 0 : (parseFloat(this.newProduct.selling_price) || 0);
             const costPrice = parseFloat(this.newProduct.cost_price) || 0;
-            if (sellPrice < costPrice) {
+            if (!isDraft && sellPrice < costPrice) {
                 this.showToast('Harga jual (Rp ' + this.formatNumberOnly(sellPrice) + ') tidak boleh lebih rendah dari harga modal (Rp ' + this.formatNumberOnly(costPrice) + ')! Periksa kembali input Anda.', 'error');
                 return;
             }
 
             this.showConfirm(
-                this.isEditing ? 'Simpan Perubahan Produk?' : 'Tambah Produk Baru?',
-                this.isEditing ? 'Apakah Anda yakin ingin menyimpan perubahan pada produk ini?' : 'Apakah Anda yakin ingin menambahkan produk baru ini?',
+                isDraft
+                    ? (this.isEditing ? 'Simpan Perubahan sebagai Draft?' : 'Simpan Produk Baru sebagai Draft?')
+                    : (this.isEditing ? 'Simpan Perubahan Produk?' : 'Tambah Produk Baru?'),
+                isDraft
+                    ? 'Produk akan disimpan tanpa harga jual (nonaktif di Kasir & /shop) dan siap dikirim laporan modal ke WA Owner.'
+                    : (this.isEditing ? 'Apakah Anda yakin ingin menyimpan perubahan pada produk ini?' : 'Apakah Anda yakin ingin menambahkan produk baru ini?'),
                 async () => {
                     this.showToast('Mengompresi & mengunggah gambar...', 'info');
                     const formData = new FormData();
@@ -1309,7 +1529,7 @@
                     formData.append('name', this.newProduct.name);
                     formData.append('category', this.newProduct.category);
                     formData.append('cost_price', this.newProduct.cost_price);
-                    formData.append('selling_price', this.newProduct.selling_price);
+                    formData.append('selling_price', isDraft ? '0' : this.newProduct.selling_price);
                     formData.append('reseller_price', this.newProduct.reseller_price !== null && this.newProduct.reseller_price !== '' ? this.newProduct.reseller_price : '');
                     formData.append('price_unit', this.newProduct.price_unit);
                     formData.append('stock', this.newProduct.is_bundle ? '0' : this.newProduct.stock);
@@ -1317,7 +1537,8 @@
                     formData.append('price_tiers', JSON.stringify(activeTiers));
                     formData.append('weight_grams', this.newProduct.weight_grams || 500);
                     formData.append('is_bundle', this.newProduct.is_bundle ? '1' : '0');
-                    formData.append('is_active', this.newProduct.is_active ? '1' : '0');
+                    formData.append('is_active', isDraft ? '0' : (this.newProduct.is_active ? '1' : '0'));
+                    formData.append('is_draft', isDraft ? '1' : '0');
                     formData.append('is_point_eligible', this.newProduct.is_point_eligible ? '1' : '0');
                     formData.append('bundle_items', JSON.stringify(this.newProduct.is_bundle ? this.newProduct.bundle_items : []));
 
@@ -1895,8 +2116,10 @@
             if (!query || query.trim().length < 2) return [];
             const q = query.toLowerCase().trim();
             return this.products.filter(p => 
-                (p.name && p.name.toLowerCase().includes(q)) || 
-                (p.sku && p.sku.toLowerCase().includes(q))
+                !this.isDraftProduct(p) && (
+                    (p.name && p.name.toLowerCase().includes(q)) || 
+                    (p.sku && p.sku.toLowerCase().includes(q))
+                )
             ).sort((a, b) => {
                 const aName = (a.name || '').toLowerCase();
                 const bName = (b.name || '').toLowerCase();
@@ -2475,6 +2698,40 @@
                 </div>
             </template>
 
+            <!-- Alert Banner jika ada produk Draft (menunggu harga jual) -->
+            <template x-if="draftProducts.length > 0">
+                <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm animate-fadeIn">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-black text-lg shrink-0">
+                            <svg class="w-5 h-5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h4 class="font-extrabold text-amber-900 text-sm">
+                                Antrean Draft: <span class="underline" x-text="draftProducts.length + ' Produk'"></span> Belum Memiliki Harga Jual
+                            </h4>
+                            <p class="text-xs text-amber-800">Produk ini otomatis disembunyikan dari Kasir &amp; /shop. Kirim laporan harga modal ke WA Owner untuk minta harga jual, lalu aktifkan dalam 1 klik.</p>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <button type="button"
+                                @click="openDraftWaModal()"
+                                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md transition whitespace-nowrap active:scale-95 flex items-center gap-1.5">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                            </svg>
+                            <span>Kirim Laporan WA ke Owner</span>
+                        </button>
+                        <button type="button"
+                                @click="statusFilter = 'draft'; currentPage = 1"
+                                class="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition whitespace-nowrap active:scale-95">
+                            Lihat Daftar Draft
+                        </button>
+                    </div>
+                </div>
+            </template>
+
             <!-- Category and Search Panel -->
             <div class="admin-card bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col md:flex-row gap-4 justify-between items-center">
                 <!-- Category Selectors -->
@@ -2491,10 +2748,16 @@
 
                 <div class="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
                     <!-- Status Filter Pills -->
-                    <div class="flex items-center bg-slate-100/80 p-1 rounded-xl gap-1 text-xs font-bold w-full sm:w-auto justify-center">
-                        <button type="button" @click="statusFilter = 'all'" :class="statusFilter === 'all' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'" class="px-3 py-1.5 rounded-lg transition duration-150">Semua</button>
-                        <button type="button" @click="statusFilter = 'active'" :class="statusFilter === 'active' ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'" class="px-3 py-1.5 rounded-lg transition duration-150">Aktif</button>
-                        <button type="button" @click="statusFilter = 'inactive'" :class="statusFilter === 'inactive' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'" class="px-3 py-1.5 rounded-lg transition duration-150">Nonaktif</button>
+                    <div class="flex items-center bg-slate-100/80 p-1 rounded-xl gap-1 text-xs font-bold w-full sm:w-auto justify-center overflow-x-auto">
+                        <button type="button" @click="statusFilter = 'all'; currentPage = 1" :class="statusFilter === 'all' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'" class="px-3 py-1.5 rounded-lg transition duration-150 whitespace-nowrap">Semua</button>
+                        <button type="button" @click="statusFilter = 'active'; currentPage = 1" :class="statusFilter === 'active' ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'" class="px-3 py-1.5 rounded-lg transition duration-150 whitespace-nowrap">Aktif</button>
+                        <button type="button" @click="statusFilter = 'inactive'; currentPage = 1" :class="statusFilter === 'inactive' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'" class="px-3 py-1.5 rounded-lg transition duration-150 whitespace-nowrap">Nonaktif</button>
+                        <button type="button" @click="statusFilter = 'draft'; currentPage = 1" :class="statusFilter === 'draft' ? 'bg-amber-600 text-white shadow-sm' : 'text-amber-700 hover:text-amber-800'" class="px-3 py-1.5 rounded-lg transition duration-150 whitespace-nowrap flex items-center gap-1">
+                            <span>Draft</span>
+                            <template x-if="draftProducts.length > 0">
+                                <span :class="statusFilter === 'draft' ? 'bg-white/25 text-white' : 'bg-amber-200 text-amber-900'" class="px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none" x-text="draftProducts.length"></span>
+                            </template>
+                        </button>
                     </div>
 
                     <!-- Search box -->
@@ -2558,19 +2821,43 @@
                                         }" class="text-[10px] font-bold tracking-wide uppercase px-2 py-0.5 rounded border" x-text="p.category"></span>
                                     </td>
                                     <td class="px-6 py-4 text-right text-slate-500" x-text="formatRupiah(p.cost_price)"></td>
-                                    <td class="px-6 py-4 text-right text-emerald-700" x-text="formatRupiah(p.selling_price) + ' / ' + p.price_unit"></td>
+                                    <td class="px-6 py-4 text-right">
+                                        <template x-if="isDraftProduct(p)">
+                                            <button type="button"
+                                                    @click="openQuickPriceModal(p)"
+                                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-extrabold transition"
+                                                    title="Klik untuk isi harga jual &amp; aktifkan">
+                                                <span>Menunggu Harga</span>
+                                            </button>
+                                        </template>
+                                        <template x-if="!isDraftProduct(p)">
+                                            <span class="text-emerald-700" x-text="formatRupiah(p.selling_price) + ' / ' + p.price_unit"></span>
+                                        </template>
+                                    </td>
                                     <td class="px-6 py-4 text-right" x-text="formatStock(p.stock, p.price_unit)"></td>
                                     <td class="px-6 py-4 text-center">
                                         <div class="flex flex-col gap-1.5 items-center justify-center">
+                                            <!-- Draft Status Badge (opens Quick Set Price) -->
+                                            <template x-if="isDraftProduct(p)">
+                                                <button type="button"
+                                                        @click="openQuickPriceModal(p)"
+                                                        class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-extrabold rounded-full border bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100 transition duration-150 shadow-sm cursor-pointer"
+                                                        title="Produk Draft belum punya harga jual. Klik untuk isi harga jual &amp; aktifkan.">
+                                                    <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                                                    <span>Draft</span>
+                                                </button>
+                                            </template>
                                             <!-- Main Product Active Toggle Button -->
-                                            <button type="button" 
-                                                    @click="toggleProductActive(p)"
-                                                    :class="(p.is_active !== undefined ? p.is_active : true) ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'"
-                                                    class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-extrabold rounded-full border transition duration-150 shadow-sm cursor-pointer"
-                                                    :title="(p.is_active !== undefined ? p.is_active : true) ? 'Klik untuk menonaktifkan produk' : 'Klik untuk mengaktifkan produk'">
-                                                <span class="w-2 h-2 rounded-full" :class="(p.is_active !== undefined ? p.is_active : true) ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'"></span>
-                                                <span x-text="(p.is_active !== undefined ? p.is_active : true) ? 'Aktif' : 'Nonaktif'"></span>
-                                            </button>
+                                            <template x-if="!isDraftProduct(p)">
+                                                <button type="button" 
+                                                        @click="toggleProductActive(p)"
+                                                        :class="(p.is_active !== undefined ? p.is_active : true) ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'"
+                                                        class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-extrabold rounded-full border transition duration-150 shadow-sm cursor-pointer"
+                                                        :title="(p.is_active !== undefined ? p.is_active : true) ? 'Klik untuk menonaktifkan produk' : 'Klik untuk mengaktifkan produk'">
+                                                    <span class="w-2 h-2 rounded-full" :class="(p.is_active !== undefined ? p.is_active : true) ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'"></span>
+                                                    <span x-text="(p.is_active !== undefined ? p.is_active : true) ? 'Aktif' : 'Nonaktif'"></span>
+                                                </button>
+                                            </template>
 
                                             <div class="flex items-center gap-1">
                                                 <template x-if="p.stock <= 10">
@@ -2589,6 +2876,33 @@
                                         </div>
                                     </td>
                                     <td class="px-6 py-4 text-center flex items-center justify-center gap-1">
+                                        <template x-if="isDraftProduct(p)">
+                                            <button type="button"
+                                                    @click="openDraftWaModal(p)"
+                                                    title="Kirim Laporan Harga Modal ke WA Owner"
+                                                    class="p-2 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-xl transition duration-150">
+                                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                                                </svg>
+                                            </button>
+                                        </template>
+                                        <template x-if="isDraftProduct(p)">
+                                            <button type="button"
+                                                    @click="openQuickPriceModal(p)"
+                                                    title="Isi Harga Jual &amp; Aktifkan Cepat"
+                                                    class="p-2 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-xl transition duration-150">
+                                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                </svg>
+                                            </button>
+                                        </template>
+                                        <a :href="'{{ route('owner.product-logs') }}?product_id=' + p.id"
+                                           title="Lihat Riwayat Perubahan Nama &amp; Harga Produk"
+                                           class="p-2 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-xl transition duration-150">
+                                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                            </svg>
+                                        </a>
                                         <button type="button" 
                                                 @click="editProduct(p)"
                                                 class="p-2 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-xl transition duration-150">
@@ -4965,11 +5279,29 @@
                             </div>
                         </div>
                     </div>
+                    {{-- Opsi Mode Draft: Harga Jual Menyusul --}}
+                    <label class="flex items-start gap-2.5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 cursor-pointer select-none">
+                        <input type="checkbox"
+                               x-model="newProduct.is_draft"
+                               @change="if(newProduct.is_draft){ costPriceMode = 'manual'; newProduct.selling_price = 0; newProduct.is_active = false; } else { if((parseFloat(newProduct.selling_price) || 0) <= 0) newProduct.selling_price = ''; newProduct.is_active = true; }"
+                               class="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500 h-4 w-4 cursor-pointer">
+                        <div>
+                            <span class="block text-xs font-extrabold text-amber-900">Harga jual menyusul (Simpan sebagai Draft)</span>
+                            <span class="block text-[11px] text-amber-800 mt-0.5">Isi kategori, harga modal, &amp; stok dulu. Produk otomatis nonaktif (aman dari Kasir &amp; /shop) dan siap dikirim laporan modal ke WA Owner.</span>
+                        </div>
+                    </label>
+
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block mb-1">Harga Jual Retail (Rp)</label>
-                            <input type="number" x-model="newProduct.selling_price" placeholder="Contoh: 150000"
-                                   class="w-full border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500"
+                            <label class="block mb-1">
+                                Harga Jual Retail (Rp)
+                                <span x-show="newProduct.is_draft" class="text-[11px] font-extrabold text-amber-600">(Draft — menyusul)</span>
+                            </label>
+                            <input type="number" x-model="newProduct.selling_price"
+                                   :disabled="newProduct.is_draft"
+                                   :placeholder="newProduct.is_draft ? 'Menyusul (Draft)' : 'Contoh: 150000'"
+                                   :class="newProduct.is_draft ? 'bg-amber-50/70 text-amber-700 border-amber-200 cursor-not-allowed' : 'border-slate-200'"
+                                   class="w-full rounded-xl focus:border-emerald-500 focus:ring-emerald-500"
                                    @input="if(costPriceMode==='pct') { /* reactive via effectiveCostPrice */ }">
                         </div>
                         <div>
@@ -4985,9 +5317,10 @@
                             {{-- Toggle mode --}}
                             <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
                                 <button type="button"
-                                        @click="costPriceMode = 'pct'"
+                                        :disabled="newProduct.is_draft"
+                                        @click="if(!newProduct.is_draft) costPriceMode = 'pct'"
                                         :class="costPriceMode === 'pct' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-400 hover:text-slate-600'"
-                                        class="px-3 py-1 rounded-lg text-xs font-bold transition-all duration-150">
+                                        class="px-3 py-1 rounded-lg text-xs font-bold transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed">
                                     % Persen
                                 </button>
                                 <button type="button"
@@ -5127,12 +5460,13 @@
                     <div class="flex items-center justify-between bg-slate-50 p-3.5 rounded-2xl border border-slate-200/60 select-none">
                         <div>
                             <span class="text-xs font-bold text-slate-800">Status Produk</span>
-                            <p class="text-[11px] text-slate-500">Produk aktif akan tampil di Kasir dan Toko Online</p>
+                            <p class="text-[11px] text-slate-500" x-show="!newProduct.is_draft">Produk aktif akan tampil di Kasir dan Toko Online</p>
+                            <p class="text-[11px] text-amber-700 font-semibold" x-show="newProduct.is_draft">Otomatis Nonaktif (Draft) sampai harga jual ditetapkan</p>
                         </div>
-                        <label class="relative inline-flex items-center cursor-pointer">
-                            <input type="checkbox" id="is_active_toggle" x-model="newProduct.is_active" class="sr-only peer">
+                        <label class="relative inline-flex items-center" :class="newProduct.is_draft ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'">
+                            <input type="checkbox" id="is_active_toggle" x-model="newProduct.is_active" :disabled="newProduct.is_draft" class="sr-only peer">
                             <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-                            <span class="ml-2.5 text-xs font-black" :class="newProduct.is_active ? 'text-emerald-700' : 'text-rose-600'" x-text="newProduct.is_active ? 'Aktif' : 'Nonaktif'"></span>
+                            <span class="ml-2.5 text-xs font-black" :class="newProduct.is_draft ? 'text-amber-600' : (newProduct.is_active ? 'text-emerald-700' : 'text-rose-600')" x-text="newProduct.is_draft ? 'Draft' : (newProduct.is_active ? 'Aktif' : 'Nonaktif')"></span>
                         </label>
                     </div>
 
@@ -5714,6 +6048,268 @@
                     </div>
                 </div>
 
+            </div>
+        </div>
+
+        <!-- MODAL KIRIM LAPORAN PRODUK DRAFT KE WA OWNER -->
+        <div x-show="showDraftWaModal"
+             x-transition:enter="transition ease-out duration-200"
+             x-transition:enter-start="opacity-0"
+             x-transition:enter-end="opacity-100"
+             x-transition:leave="transition ease-in duration-150"
+             x-transition:leave-start="opacity-100"
+             x-transition:leave-end="opacity-0"
+             class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+             style="display: none;"
+             @keydown.escape.window="showDraftWaModal = false">
+
+            <div class="modal-card bg-white rounded-3xl p-6 w-full max-w-2xl border border-slate-100 shadow-2xl flex flex-col gap-4 max-h-[90vh] overflow-y-auto" @click.away="showDraftWaModal = false">
+                <!-- Header -->
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="font-extrabold text-slate-800 text-base">Kirim Laporan Draft ke WA Owner</h3>
+                            <p class="text-xs text-slate-500">Kirim daftar harga modal produk baru ke Owner agar segera diberi harga jual.</p>
+                        </div>
+                    </div>
+                    <button type="button" @click="showDraftWaModal = false" class="p-2 text-slate-400 hover:text-slate-600 rounded-xl transition">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Nomor WA Owner -->
+                <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 flex flex-col gap-2">
+                    <label class="text-xs font-extrabold text-slate-700">Nomor WhatsApp Owner Tujuan</label>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input type="text"
+                               x-model="ownerWhatsapp"
+                               placeholder="Contoh: 081234567890 (kosongkan untuk pilih kontak manual di WA)"
+                               class="flex-1 text-xs font-bold border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500">
+                        <button type="button"
+                                @click="saveOwnerWhatsapp()"
+                                :disabled="savingOwnerWa"
+                                class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl transition whitespace-nowrap">
+                            <span x-text="savingOwnerWa ? 'Menyimpan...' : 'Simpan Nomor'"></span>
+                        </button>
+                    </div>
+                    <p class="text-[11px] text-slate-500">Tersimpan permanen di sistem. Jika dikosongkan, tombol WhatsApp akan membuka pilihan kontak/grup secara manual.</p>
+                </div>
+
+                <!-- Checklist Produk Draft -->
+                <div class="flex flex-col gap-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold text-slate-700">
+                            Pilih Produk Draft (<span x-text="selectedDraftProducts.length"></span> / <span x-text="draftProducts.length"></span> dipilih)
+                        </span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button"
+                                    @click="toggleSelectAllDrafts(true)"
+                                    class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-extrabold transition">
+                                Centang Semua
+                            </button>
+                            <button type="button"
+                                    @click="toggleSelectAllDrafts(false)"
+                                    class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 rounded-lg text-[11px] font-extrabold transition">
+                                Uncentang Semua
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="max-h-48 overflow-y-auto border border-slate-200 rounded-2xl divide-y divide-slate-100">
+                        <template x-if="draftProducts.length === 0">
+                            <div class="p-6 text-center text-xs text-slate-400 font-semibold">
+                                Tidak ada produk berstatus Draft saat ini.
+                            </div>
+                        </template>
+                        <template x-for="p in draftProducts" :key="p.id">
+                            <label class="flex items-center justify-between gap-3 p-3 hover:bg-amber-50/50 cursor-pointer transition">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <input type="checkbox"
+                                           :checked="selectedDraftIds.includes(p.id)"
+                                           @change="toggleDraftSelection(p.id)"
+                                           class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 h-4 w-4 cursor-pointer shrink-0">
+                                    <div class="min-w-0">
+                                        <div class="text-xs font-extrabold text-slate-800 truncate" x-text="p.name"></div>
+                                        <div class="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 mt-0.5">
+                                            <span class="font-mono font-bold text-slate-600" x-text="p.sku || '-'"></span>
+                                            <span>•</span>
+                                            <span x-text="p.category || '-'"></span>
+                                            <span>•</span>
+                                            <span x-text="'Stok: ' + formatStock(p.stock || 0, p.price_unit || 'pcs')"></span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="text-right shrink-0">
+                                    <div class="text-[10px] text-slate-400 font-bold">Harga Modal</div>
+                                    <div class="text-xs font-black text-amber-700" x-text="formatRupiah(p.cost_price) + ' / ' + (p.price_unit || 'pcs')"></div>
+                                </div>
+                            </label>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Pratinjau Pesan WA -->
+                <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-slate-700">Pratinjau Pesan WhatsApp</span>
+                        <button type="button"
+                                @click="copyDraftWaMessage()"
+                                :disabled="selectedDraftProducts.length === 0"
+                                class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 rounded-lg text-[11px] font-bold transition">
+                            Salin Teks
+                        </button>
+                    </div>
+                    <pre class="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200 text-[11px] text-slate-700 whitespace-pre-wrap font-sans max-h-48 overflow-y-auto leading-relaxed" x-text="buildOwnerWaMessage(selectedDraftProducts)"></pre>
+                </div>
+
+                <!-- Footer -->
+                <div class="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button type="button"
+                            @click="showDraftWaModal = false"
+                            class="w-full sm:w-auto px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition">
+                        Tutup
+                    </button>
+                    <a :href="selectedDraftProducts.length > 0 ? getOwnerWaUrl(selectedDraftProducts) : '#'"
+                       :target="selectedDraftProducts.length > 0 ? '_blank' : '_self'"
+                       rel="noopener noreferrer"
+                       @click="if(selectedDraftProducts.length === 0){ $event.preventDefault(); showToast('Pilih minimal 1 produk Draft terlebih dahulu!', 'warning'); }"
+                       :class="selectedDraftProducts.length > 0 ? 'bg-emerald-600 hover:bg-emerald-700 shadow-md shadow-emerald-600/20' : 'bg-slate-300 cursor-not-allowed'"
+                       class="w-full sm:w-auto px-5 py-2.5 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                        </svg>
+                        <span>Buka &amp; Kirim via WhatsApp</span>
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL SET HARGA JUAL & AKTIFKAN CEPAT (UNTUK PRODUK DRAFT) -->
+        <div x-show="quickPriceModal.show"
+             x-transition:enter="transition ease-out duration-200"
+             x-transition:enter-start="opacity-0"
+             x-transition:enter-end="opacity-100"
+             x-transition:leave="transition ease-in duration-150"
+             x-transition:leave-start="opacity-100"
+             x-transition:leave-end="opacity-0"
+             class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+             style="display: none;"
+             @keydown.escape.window="quickPriceModal.show = false">
+
+            <div class="modal-card bg-white rounded-3xl p-6 w-full max-w-md border border-slate-100 shadow-2xl flex flex-col gap-4 max-h-[90vh] overflow-y-auto" @click.away="quickPriceModal.show = false">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                        <span class="text-[10px] font-black uppercase tracking-wider text-amber-600">Penetapan Harga Jual Draft</span>
+                        <h3 class="font-extrabold text-slate-800 text-base mt-0.5" x-text="quickPriceModal.product ? quickPriceModal.product.name : ''"></h3>
+                    </div>
+                    <button type="button" @click="quickPriceModal.show = false" class="p-2 text-slate-400 hover:text-slate-600 rounded-xl transition">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <template x-if="quickPriceModal.product">
+                    <div class="flex flex-col gap-4">
+                        <!-- Info Modal & Stok -->
+                        <div class="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-amber-50/70 border border-amber-200 text-center">
+                            <div>
+                                <span class="block text-[10px] font-bold text-amber-700 uppercase">Modal (HPP)</span>
+                                <span class="block text-xs font-black text-amber-900 mt-0.5" x-text="formatRupiah(quickPriceModal.product.cost_price)"></span>
+                            </div>
+                            <div>
+                                <span class="block text-[10px] font-bold text-amber-700 uppercase">Kategori</span>
+                                <span class="block text-xs font-extrabold text-slate-800 mt-0.5 truncate" x-text="quickPriceModal.product.category || '-'"></span>
+                            </div>
+                            <div>
+                                <span class="block text-[10px] font-bold text-amber-700 uppercase">Stok</span>
+                                <span class="block text-xs font-extrabold text-slate-800 mt-0.5" x-text="formatStock(quickPriceModal.product.stock || 0, quickPriceModal.product.price_unit || 'pcs')"></span>
+                            </div>
+                        </div>
+
+                        <!-- Input Harga Jual + Rekomendasi Margin -->
+                        <div class="flex flex-col gap-2">
+                            <label class="text-xs font-extrabold text-slate-700">
+                                Harga Jual Retail (Rp / <span x-text="quickPriceModal.product.price_unit || 'pcs'"></span>) <span class="text-rose-500">*</span>
+                            </label>
+                            <input type="number"
+                                   min="1"
+                                   x-model="quickPriceModal.selling_price"
+                                   placeholder="Masukkan harga jual dari Owner..."
+                                   class="w-full text-sm font-black border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 py-2.5 px-3">
+
+                            <!-- Quick Margin Chips -->
+                            <template x-if="(parseFloat(quickPriceModal.product.cost_price) || 0) > 0">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="text-[10px] font-bold text-slate-400">Hitung cepat:</span>
+                                    <button type="button" @click="applyQuickPriceMargin(20)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 text-[11px] font-bold border border-slate-200 transition">+20%</button>
+                                    <button type="button" @click="applyQuickPriceMargin(25)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 text-[11px] font-bold border border-slate-200 transition">+25%</button>
+                                    <button type="button" @click="applyQuickPriceMargin(30)" class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-extrabold border border-emerald-200 transition">+30%</button>
+                                    <button type="button" @click="applyQuickPriceMargin(40)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 text-[11px] font-bold border border-slate-200 transition">+40%</button>
+                                </div>
+                            </template>
+
+                            <!-- Live Profit & Margin Preview -->
+                            <template x-if="(parseFloat(quickPriceModal.selling_price) || 0) > 0">
+                                <div :class="(parseFloat(quickPriceModal.selling_price) || 0) < (parseFloat(quickPriceModal.product.cost_price) || 0) ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-emerald-50 border-emerald-200 text-emerald-800'"
+                                     class="p-3 rounded-xl border text-xs flex items-center justify-between">
+                                    <span class="font-bold">Estimasi Laba / Satuan:</span>
+                                    <span class="font-black" x-text="(() => {
+                                        const sell = parseFloat(quickPriceModal.selling_price) || 0;
+                                        const cost = parseFloat(quickPriceModal.product.cost_price) || 0;
+                                        const profit = sell - cost;
+                                        const margin = sell > 0 ? ((profit / sell) * 100).toFixed(1) : 0;
+                                        return formatRupiah(profit) + ' (' + margin + '%)';
+                                    })()"></span>
+                                </div>
+                            </template>
+                        </div>
+
+                        <!-- Harga Reseller (Opsional) -->
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Harga Khusus Reseller (Rp) <span class="font-normal text-slate-400">— opsional</span></label>
+                            <input type="number"
+                                   min="0"
+                                   x-model="quickPriceModal.reseller_price"
+                                   placeholder="Kosongkan jika sama"
+                                   class="w-full text-xs font-bold border-slate-200 rounded-xl focus:border-amber-500 focus:ring-amber-500 py-2 px-3">
+                        </div>
+
+                        <!-- Opsi Aktivasi -->
+                        <div class="flex flex-col gap-2 bg-slate-50 border border-slate-200/70 rounded-2xl p-3.5">
+                            <label class="flex items-center gap-2.5 cursor-pointer select-none">
+                                <input type="checkbox" x-model="quickPriceModal.activate" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 h-4 w-4 cursor-pointer">
+                                <span class="text-xs font-bold text-slate-800">Langsung aktifkan ke Kasir (POS)</span>
+                            </label>
+                            <label class="flex items-center gap-2.5 select-none" :class="quickPriceModal.activate ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'">
+                                <input type="checkbox" x-model="quickPriceModal.activate_shop" :disabled="!quickPriceModal.activate" class="rounded border-slate-300 text-sky-600 focus:ring-sky-500 h-4 w-4">
+                                <span class="text-xs font-semibold text-slate-700">Tampilkan juga di Katalog Online (/shop)</span>
+                            </label>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                            <button type="button"
+                                    @click="quickPriceModal.show = false"
+                                    class="py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition">
+                                Batal
+                            </button>
+                            <button type="button"
+                                    @click="submitQuickPrice()"
+                                    :disabled="quickPriceModal.submitting"
+                                    class="py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-700/20 transition">
+                                <span x-text="quickPriceModal.submitting ? 'Menyimpan...' : (quickPriceModal.activate ? 'Simpan & Aktifkan' : 'Simpan Harga')"></span>
+                            </button>
+                        </div>
+                    </div>
+                </template>
             </div>
         </div>
 

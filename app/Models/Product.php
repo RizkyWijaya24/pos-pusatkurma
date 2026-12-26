@@ -52,6 +52,10 @@ class Product extends Model
         $flush = static fn () => \App\Support\PosCache::flushProducts();
         static::saved($flush);
         static::deleted($flush);
+
+        static::created(static fn (self $product) => ProductActivityLog::recordCreated($product));
+        static::updated(static fn (self $product) => ProductActivityLog::recordUpdated($product));
+        static::deleting(static fn (self $product) => ProductActivityLog::recordDeleted($product));
     }
 
     /**

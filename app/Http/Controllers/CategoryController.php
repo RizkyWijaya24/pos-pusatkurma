@@ -46,7 +46,16 @@ class CategoryController extends Controller
 
         // Safely update all products currently having the old category name string
         if ($oldName !== $category->name) {
+            $affectedProducts = Product::where('category', $oldName)->get(['id', 'name', 'sku', 'category']);
             Product::where('category', $oldName)->update(['category' => $category->name]);
+            \App\Models\ProductActivityLog::recordBatchFieldChange(
+                $affectedProducts,
+                'category',
+                $category->name,
+                'updated',
+                'category_rename',
+                "Nama kategori diubah dari \"{$oldName}\" menjadi \"{$category->name}\""
+            );
             \App\Support\PosCache::flushProducts();
         }
 

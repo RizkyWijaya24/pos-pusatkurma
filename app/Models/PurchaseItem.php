@@ -18,6 +18,7 @@ class PurchaseItem extends Model
         'unit_cost',
         'subtotal',
         'update_product_cost',
+        'expired_date',
     ];
 
     protected function casts(): array
@@ -27,6 +28,7 @@ class PurchaseItem extends Model
             'unit_cost'           => 'float',
             'subtotal'            => 'float',
             'update_product_cost' => 'boolean',
+            'expired_date'        => 'date:Y-m-d',
         ];
     }
 

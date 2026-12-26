@@ -330,6 +330,48 @@
                         </div>
                     </div>
 
+                    <!-- Banner Draft Baru + Kirim WA ke Owner -->
+                    <div x-show="recentDraftProducts.length > 0"
+                         x-cloak
+                         style="display: none;"
+                         class="mb-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="text-xs font-extrabold text-amber-900">
+                                    <span x-text="recentDraftProducts.length"></span> Produk Baru Disimpan sebagai Draft (Menunggu Harga Jual)
+                                </div>
+                                <p class="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
+                                    Produk aman belum tampil di Kasir &amp; /shop. Kirim daftar harga modal ke Owner lewat WhatsApp agar harga jual segera ditetapkan:
+                                    <span class="font-bold" x-text="recentDraftProducts.map(d => d.name).join(', ')"></span>
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <a :href="buildDraftOwnerWaUrl(recentDraftProducts)"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5 whitespace-nowrap">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                                </svg>
+                                <span>Kirim WA ke Owner</span>
+                            </a>
+                            <button type="button"
+                                    @click="recentDraftProducts = []"
+                                    class="p-2 text-amber-700 hover:bg-amber-100 rounded-xl transition"
+                                    title="Tutup banner">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
                     <!-- Items Table with Searchable Selector -->
                     <div class="border border-slate-100 rounded-2xl shadow-sm bg-white" style="overflow: visible; position: relative; z-index: 20;">
                         <div style="overflow: visible;">
@@ -340,6 +382,7 @@
                                         <th class="px-3 py-3 w-32 text-center">Jumlah (Qty)</th>
                                         <th class="px-3 py-3 w-28 text-center">Satuan</th>
                                         <th class="px-4 py-3 min-w-[150px] text-right">Harga Modal Satuan (Rp)</th>
+                                        <th class="px-3 py-3 w-36 text-center" title="Opsional: catat tanggal kadaluarsa batch untuk peringatan dini di Dashboard Owner">Tgl Expired</th>
                                         <th class="px-4 py-3 min-w-[150px] text-right">Subtotal (Rp)</th>
                                         <th class="px-3 py-3 w-28 text-center" title="Perbarui harga modal produk di master data">Update HPP</th>
                                         <th class="px-3 py-3 w-12 text-center">Aksi</th>
@@ -392,8 +435,11 @@
 
                                                     <!-- Selected Product Mini Badge Indicator -->
                                                     <template x-if="item.product_id">
-                                                        <div class="flex items-center gap-2 mt-1.5 px-1 text-[11px] text-slate-400">
+                                                        <div class="flex flex-wrap items-center gap-1.5 mt-1.5 px-1 text-[11px] text-slate-400">
                                                             <span class="font-mono text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded" x-text="getSelectedProduct(item.product_id)?.sku || '-'"></span>
+                                                            <template x-if="isProductDraft(getSelectedProduct(item.product_id))">
+                                                                <span class="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200 font-extrabold text-[10px] uppercase">DRAFT • Belum Ada Harga Jual</span>
+                                                            </template>
                                                             <span class="font-bold text-slate-600" x-text="'Stok: ' + (getSelectedProduct(item.product_id)?.stock ?? 0) + ' ' + (getSelectedProduct(item.product_id)?.price_unit ?? '')"></span>
                                                             <span>•</span>
                                                             <span class="text-slate-500" x-text="'HPP: ' + formatRupiah(getSelectedProduct(item.product_id)?.cost_price ?? 0)"></span>
@@ -411,7 +457,12 @@
                                                                 <div @click="selectProduct(index, p)"
                                                                      class="p-2.5 hover:bg-emerald-50 transition cursor-pointer flex items-center justify-between gap-3 group">
                                                                     <div class="min-w-0 flex-1">
-                                                                        <div class="font-extrabold text-xs text-slate-800 group-hover:text-emerald-900 truncate" x-text="p.name"></div>
+                                                                        <div class="flex items-center gap-1.5">
+                                                                            <span class="font-extrabold text-xs text-slate-800 group-hover:text-emerald-900 truncate" x-text="p.name"></span>
+                                                                            <template x-if="isProductDraft(p)">
+                                                                                <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 font-black text-[9px] uppercase shrink-0">DRAFT</span>
+                                                                            </template>
+                                                                        </div>
                                                                         <div class="flex items-center gap-1.5 mt-0.5 text-[10px]">
                                                                             <span class="font-mono font-bold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded" x-text="p.sku || '-'"></span>
                                                                             <span class="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-medium capitalize" x-text="p.category || 'Umum'"></span>
@@ -502,6 +553,14 @@
                                                 <template x-if="getSelectedProduct(item.product_id) && ['kg','kilogram'].includes((getSelectedProduct(item.product_id).price_unit||'').trim().toLowerCase()) && ['gram','gr','g'].includes((item.unit||'').trim().toLowerCase()) && item.unit_cost > 0">
                                                     <div class="text-[10px] text-emerald-700 font-bold text-right mt-0.5" x-text="'= ' + formatRupiah(Math.round(item.unit_cost * 1000)) + ' / kg'"></div>
                                                 </template>
+                                            </td>
+
+                                            <!-- Expired Date (Opsional) -->
+                                            <td class="px-3 py-3">
+                                                <input type="date"
+                                                       x-model="item.expired_date"
+                                                       title="Tanggal kadaluarsa batch (opsional)"
+                                                       class="w-full text-xs font-semibold border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 py-2 px-2">
                                             </td>
 
                                             <!-- Subtotal -->
@@ -1875,6 +1934,18 @@
                             </div>
                         </div>
 
+                        <!-- Opsi Draft: Harga Jual Menyusul -->
+                        <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50 border border-amber-200 cursor-pointer select-none">
+                            <input type="checkbox"
+                                   x-model="newProductForm.is_draft"
+                                   @change="if(newProductForm.is_draft) { newProductForm.selling_price = 0; } else if ((Number(newProductForm.selling_price) || 0) <= 0) { newProductForm.selling_price = ''; }"
+                                   class="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500 h-4 w-4 cursor-pointer">
+                            <div>
+                                <span class="block text-xs font-extrabold text-amber-900">Harga jual menyusul (Simpan sebagai Draft)</span>
+                                <span class="block text-[11px] text-amber-800 mt-0.5">Stok &amp; harga modal tetap bisa dicatat sekarang. Produk otomatis nonaktif (belum tampil di Kasir &amp; /shop) dan siap dilaporkan ke WA Owner.</span>
+                            </div>
+                        </label>
+
                         <!-- Grid 2: Satuan, Harga Beli (HPP), & Harga Jual -->
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <!-- Satuan -->
@@ -1904,23 +1975,33 @@
 
                             <!-- Harga Jual -->
                             <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1.5">Harga Jual Kasir (Rp) <span class="text-rose-500">*</span></label>
+                                <label class="block text-xs font-bold text-slate-700 mb-1.5">
+                                    Harga Jual Kasir (Rp)
+                                    <span x-show="!newProductForm.is_draft" class="text-rose-500">*</span>
+                                    <span x-show="newProductForm.is_draft" class="text-amber-600 font-extrabold">(Draft)</span>
+                                </label>
                                 <input type="number"
                                        min="0"
                                        x-model.number="newProductForm.selling_price"
-                                       required
-                                       placeholder="0"
-                                       class="w-full text-xs font-bold border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 py-2.5 px-3">
+                                       :required="!newProductForm.is_draft"
+                                       :disabled="newProductForm.is_draft"
+                                       :placeholder="newProductForm.is_draft ? 'Menyusul (Draft)' : '0'"
+                                       :class="newProductForm.is_draft ? 'bg-amber-50/70 text-amber-700 border-amber-200 cursor-not-allowed' : 'border-slate-200'"
+                                       class="w-full text-xs font-bold rounded-xl focus:border-emerald-500 focus:ring-emerald-500 py-2.5 px-3">
                             </div>
                         </div>
 
                         <!-- Info Alert -->
-                        <div class="p-3 rounded-2xl bg-emerald-50/60 border border-emerald-100 flex items-start gap-2.5 text-xs text-emerald-900">
-                            <svg class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <div :class="newProductForm.is_draft ? 'bg-amber-50/70 border-amber-200 text-amber-900' : 'bg-emerald-50/60 border-emerald-100 text-emerald-900'"
+                             class="p-3 rounded-2xl border flex items-start gap-2.5 text-xs">
+                            <svg :class="newProductForm.is_draft ? 'text-amber-600' : 'text-emerald-600'" class="w-4 h-4 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                             </svg>
-                            <p class="text-[11px] leading-relaxed">
+                            <p class="text-[11px] leading-relaxed" x-show="!newProductForm.is_draft">
                                 Stok awal diset <strong>0</strong>. Kuantitas stok otomatis bertambah ketika Anda menyimpan form penerimaan barang pengadaan ini.
+                            </p>
+                            <p class="text-[11px] leading-relaxed" x-show="newProductForm.is_draft">
+                                Setelah disimpan sebagai <strong>Draft</strong>, produk langsung masuk ke baris faktur ini dan tombol <strong>Kirim WA ke Owner</strong> akan muncul otomatis untuk minta penetapan harga jual.
                             </p>
                         </div>
 
@@ -1931,11 +2012,12 @@
                             </button>
                             <button type="submit"
                                     :disabled="isSubmittingNewProduct"
-                                    class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-200 transition active:scale-95 flex items-center gap-1.5">
+                                    :class="newProductForm.is_draft ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-200' : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'"
+                                    class="px-5 py-2.5 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md transition active:scale-95 flex items-center gap-1.5">
                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
                                 </svg>
-                                <span x-text="isSubmittingNewProduct ? 'Mendaftarkan...' : 'Simpan & Gunakan'"></span>
+                                <span x-text="isSubmittingNewProduct ? 'Mendaftarkan...' : (newProductForm.is_draft ? 'Simpan Draft & Gunakan' : 'Simpan & Gunakan')"></span>
                             </button>
                         </div>
                     </form>
@@ -2554,6 +2636,7 @@
                                                 <th class="px-3 py-2.5 w-24 text-center">Qty</th>
                                                 <th class="px-3 py-2.5 w-20 text-center">Satuan</th>
                                                 <th class="px-3 py-2.5 w-36 text-right">Harga Beli (Rp)</th>
+                                                <th class="px-3 py-2.5 w-36 text-center">Tgl Expired</th>
                                                 <th class="px-3 py-2.5 w-36 text-right">Subtotal</th>
                                                 <th class="px-2 py-2.5 w-10 text-center"></th>
                                             </tr>
@@ -2625,6 +2708,12 @@
                                                         <template x-if="getSelectedProduct(it.product_id) && ['kg','kilogram'].includes((getSelectedProduct(it.product_id).price_unit||'').trim().toLowerCase()) && ['gram','gr','g'].includes((it.unit||'').trim().toLowerCase()) && it.unit_cost > 0">
                                                             <div class="text-[10px] text-amber-700 font-bold text-right mt-0.5" x-text="'= ' + formatRupiah(Math.round(it.unit_cost * 1000)) + ' / kg'"></div>
                                                         </template>
+                                                    </td>
+                                                    <!-- Expired Date -->
+                                                    <td class="p-2">
+                                                        <input type="date"
+                                                               x-model="it.expired_date"
+                                                               class="w-full text-xs font-semibold border-slate-200 rounded-xl focus:border-amber-500 focus:ring-amber-500 p-2 bg-slate-50">
                                                     </td>
                                                     <!-- Subtotal -->
                                                     <td class="p-2 text-right font-extrabold text-slate-800">
@@ -2832,15 +2921,19 @@
                 activePayTrx: null,
 
                 // Quick Product Modal State
+                ownerWhatsapp: @js($ownerWhatsapp ?? ''),
+                recentDraftProducts: [],
                 showQuickProductModal: false,
                 activeRowIndexForNewProduct: null,
                 newProductForm: {
                     name: '',
                     sku: '',
                     category: '',
+                    custom_category: '',
                     price_unit: 'pcs',
                     cost_price: 0,
-                    selling_price: 0
+                    selling_price: 0,
+                    is_draft: false
                 },
                 isSubmittingNewProduct: false,
 
@@ -2910,7 +3003,8 @@
                             quantity: 1,
                             unit: 'pcs',
                             unit_cost: 0,
-                            update_product_cost: true
+                            update_product_cost: true,
+                            expired_date: ''
                         }
                     ]
                 },
@@ -2939,7 +3033,8 @@
                         quantity: 1,
                         unit: 'pcs',
                         unit_cost: 0,
-                        update_product_cost: true
+                        update_product_cost: true,
+                        expired_date: ''
                     });
                 },
 
@@ -3012,6 +3107,58 @@
                     this.calculateTotals();
                 },
 
+                isProductDraft(prod) {
+                    if (!prod) return false;
+                    return (Number(prod.selling_price) || 0) <= 0 && !Boolean(prod.is_active);
+                },
+
+                roundSuggestedPrice(amount) {
+                    const num = Number(amount) || 0;
+                    if (num <= 0) return 0;
+                    return num >= 1000 ? Math.ceil(num / 500) * 500 : Math.ceil(num);
+                },
+
+                buildDraftOwnerWaUrl(draftList) {
+                    const list = Array.isArray(draftList) ? draftList : [];
+                    const lines = [
+                        '*LAPORAN PRODUK BARU (DRAFT — MENUNGGU HARGA JUAL)*',
+                        'Halo Owner, berikut produk baru yang baru didaftarkan & butuh penetapan harga jual:',
+                        ''
+                    ];
+
+                    list.forEach((p, idx) => {
+                        const matchedRow = (this.form.items || []).find(it => Number(it.product_id) === Number(p.id));
+                        const cost = matchedRow && Number(matchedRow.unit_cost) > 0
+                            ? Number(matchedRow.unit_cost)
+                            : (Number(p.cost_price) || 0);
+                        const qty = matchedRow && Number(matchedRow.quantity) > 0
+                            ? Number(matchedRow.quantity)
+                            : (Number(p.stock) || 0);
+                        const unit = p.price_unit || 'pcs';
+                        const sugg25 = this.roundSuggestedPrice(cost * 1.25);
+                        const sugg30 = this.roundSuggestedPrice(cost * 1.30);
+
+                        lines.push(`${idx + 1}. *${p.name}*`);
+                        lines.push(`   • SKU: ${p.sku || '-'}`);
+                        lines.push(`   • Kategori: ${p.category || '-'}`);
+                        lines.push(`   • Harga Modal (HPP): ${this.formatRupiah(cost)} / ${unit}`);
+                        lines.push(`   • Qty Masuk / Stok: ${qty} ${unit}`);
+                        if (cost > 0) {
+                            lines.push(`   • Saran Harga (+25%): ${this.formatRupiah(sugg25)} | (+30%): ${this.formatRupiah(sugg30)}`);
+                        }
+                        lines.push('');
+                    });
+
+                    lines.push('Mohon balas dengan harga jual yang disetujui agar segera diaktifkan ke Kasir & Katalog. Terima kasih!');
+
+                    let phone = String(this.ownerWhatsapp || '').replace(/\D+/g, '');
+                    if (phone.startsWith('0')) {
+                        phone = '62' + phone.slice(1);
+                    }
+                    const text = encodeURIComponent(lines.join('\n'));
+                    return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
+                },
+
                 openQuickProductModal(rowIndex = null, prefilledName = '') {
                     this.activeRowIndexForNewProduct = rowIndex;
                     this.newProductForm = {
@@ -3021,7 +3168,8 @@
                         custom_category: '',
                         price_unit: 'pcs',
                         cost_price: (rowIndex !== null && this.form.items[rowIndex]) ? (this.form.items[rowIndex].unit_cost || 0) : 0,
-                        selling_price: 0
+                        selling_price: 0,
+                        is_draft: false
                     };
                     this.showQuickProductModal = true;
                     if (rowIndex !== null && this.form.items[rowIndex]) {
@@ -3049,7 +3197,9 @@
 
                     const payload = {
                         ...this.newProductForm,
-                        category: finalCategory
+                        category: finalCategory,
+                        selling_price: this.newProductForm.is_draft ? 0 : (this.newProductForm.selling_price || 0),
+                        is_draft: Boolean(this.newProductForm.is_draft)
                     };
 
                     try {
@@ -3067,6 +3217,13 @@
                         if (data.success && data.product) {
                             // 1. Add to productsList (at beginning)
                             this.productsList.unshift(data.product);
+
+                            // Track newly created Draft SKU for 1-click WA report to Owner
+                            if (data.is_draft || this.isProductDraft(data.product)) {
+                                if (!this.recentDraftProducts.some(d => d.id === data.product.id)) {
+                                    this.recentDraftProducts.push(data.product);
+                                }
+                            }
 
                             // Add category to categoriesList if not exists
                             if (data.product.category && !this.categoriesList.includes(data.product.category)) {
@@ -3228,7 +3385,8 @@
                             quantity: Number(it.quantity) || 0,
                             unit: it.unit,
                             unit_cost: Number(it.unit_cost) || 0,
-                            update_product_cost: Boolean(it.update_product_cost)
+                            update_product_cost: Boolean(it.update_product_cost),
+                            expired_date: it.expired_date || null
                         }))
                     };
 
@@ -3499,7 +3657,8 @@
                                         quantity: Number(it.quantity) || 1,
                                         unit: it.unit || 'pcs',
                                         unit_cost: Number(it.unit_cost) || 0,
-                                        update_product_cost: !!it.update_product_cost
+                                        update_product_cost: !!it.update_product_cost,
+                                        expired_date: it.expired_date ? String(it.expired_date).slice(0, 10) : ''
                                     }))
                                 };
                             } else {
@@ -3530,7 +3689,8 @@
                         quantity: 1,
                         unit: 'pcs',
                         unit_cost: 0,
-                        update_product_cost: true
+                        update_product_cost: true,
+                        expired_date: ''
                     });
                 },
 
@@ -3607,7 +3767,8 @@
                             quantity: Number(it.quantity) || 0,
                             unit: it.unit || 'pcs',
                             unit_cost: Number(it.unit_cost) || 0,
-                            update_product_cost: !!it.update_product_cost
+                            update_product_cost: !!it.update_product_cost,
+                            expired_date: it.expired_date || null
                         }))
                     };
 
