@@ -6,7 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Models\Transaction;
+use App\Services\BudgetPackageService;
+use App\Support\PosCache;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class ChatbotController extends Controller
 {
@@ -32,6 +35,12 @@ class ChatbotController extends Controller
         $faqReply = $this->checkFaqIntents($lowerMsg);
         if ($faqReply) {
             return response()->json($faqReply);
+        }
+
+        // 1b. Cek pertanyaan Budget ("budget 1.2 jt dapat apa aja", "uang 500rb", dll.)
+        $budgetReply = $this->checkBudgetIntent($lowerMsg);
+        if ($budgetReply) {
+            return response()->json($budgetReply);
         }
 
         // 2. Analisis Rekomendasi berdasarkan Kebutuhan / Manfaat Kesehatan / Terlaris / Kurma
@@ -297,8 +306,8 @@ class ChatbotController extends Controller
             'best', 'seller', 'bestseller', 'populer', 'terpopuler', 'laku'
         ];
 
-        // Pisahkan string menjadi array kata
-        $words = array_values(array_filter(explode('', $cleanedText)));
+        // Pisahkan string menjadi array kata (perbaikan PHP 8: hindari explode dengan separator kosong)
+        $words = array_values(array_filter(preg_split('/\s+/', trim($cleanedText)) ?: []));
         $filteredWords = array_values(array_filter($words, function ($w) use ($stopwords) {
             $w = trim($w);
             return mb_strlen($w) >= 2 && !in_array($w, $stopwords, true);
@@ -655,15 +664,151 @@ class ChatbotController extends Controller
     }
 
     /**
+     * Deteksi pertanyaan customer seputar budget (contoh: "budget 1.2 jt dapat apa", "uang 500rb", "modal 300 ribu").
+     * Berjalan 100% lokal + file cache 15 menit (0 beban AI / API eksternal).
+     */
+    private function checkBudgetIntent(string $msg): ?array
+    {
+        $hasBudgetCue = (bool) preg_match('/(budget|bajet|bujet|uang|dana|modal|punya|nominal|kisaran|sekitar|paket|hampers|oleh|dapat\s*apa|dapet\s*apa|beli\s*apa|rp\.?\s*\d)/i', $msg);
+        $budget = $this->parseIndonesianBudget($msg);
+
+        if (!$hasBudgetCue || $budget === null) {
+            return null;
+        }
+
+        if ($budget < 50000) {
+            return [
+                'reply'         => "Untuk budget di bawah **Rp 50.000**, Anda bisa memilih kurma eceran mulai 250g atau camilan kurma/kacang favorit di katalog kami.\n\nCoba masukkan budget mulai **Rp 150.000** untuk mendapatkan contoh kombinasi paket lengkap ya Kak!",
+                'products'      => $this->getFeaturedProductCards(3),
+                'quick_replies' => ['Budget 200rb', 'Budget 500rb', 'Budget 1,2 Jt', 'Produk Terlaris'],
+            ];
+        }
+
+        $budget = min($budget, 100000000);
+
+        $occasion = 'umroh';
+        if (preg_match('/(hampers|hadiah|bingkisan|kado|lebaran|ramadhan|keluarga)/i', $msg)) {
+            $occasion = 'hampers';
+        } elseif (preg_match('/(reseller|grosir|jual\s*lagi|partai)/i', $msg)) {
+            $occasion = 'reseller';
+        } elseif (preg_match('/(sajadah|sejadah|ibadah|parfum|bukhur|sarung|peci)/i', $msg)) {
+            $occasion = 'ibadah';
+        } elseif (preg_match('/(harian|dapur|masak|beras|rumahan)/i', $msg)) {
+            $occasion = 'harian';
+        }
+
+        $bucket = (int) (round($budget / 10000) * 10000);
+        $version = PosCache::productsVersion();
+        $cacheKey = "chatbot_budget_v{$version}_{$bucket}_{$occasion}";
+
+        $result = Cache::store('file')->remember($cacheKey, 900, function () use ($budget, $occasion) {
+            return app(BudgetPackageService::class)->generateOptions([
+                'budget'        => $budget,
+                'package_count' => 1,
+                'occasion'      => $occasion,
+                'price_mode'    => $occasion === 'reseller' ? 'reseller' : 'retail',
+                'only_in_stock' => true,
+                'shop_only'     => true,
+            ], false);
+        });
+
+        $validOptions = array_values(array_filter($result['options'] ?? [], fn ($o) => !empty($o['items'])));
+        if (empty($validOptions)) {
+            return [
+                'reply'         => 'Maaf Kak, belum ada kombinasi produk yang pas untuk budget **Rp ' . number_format($budget, 0, ',', '.') . '** saat ini. Silakan konsultasi langsung dengan Admin WA kami agar dibantu racik manual ya!',
+                'products'      => [],
+                'quick_replies' => ['Budget 300rb', 'Budget 500rb', 'Tanya Admin WA'],
+            ];
+        }
+
+        $shownOptions = array_slice($validOptions, 0, 2);
+        $lines = [
+            'Dengan budget **Rp ' . number_format($budget, 0, ',', '.') . '** (' . ($result['occasion_label'] ?? 'Paket Pilihan') . '), berikut contoh kombinasi paket dari stok tersedia:',
+            '',
+        ];
+
+        $highlightIds = [];
+        foreach ($shownOptions as $opt) {
+            $lines[] = '**' . $opt['title'] . '**';
+            foreach ($opt['items'] as $idx => $it) {
+                $qtyLabel = $it['price_unit'] === 'gram'
+                    ? ($it['qty_per_package'] >= 1000
+                        ? rtrim(rtrim(number_format($it['qty_per_package'] / 1000, 2, ',', '.'), '0'), ',') . ' kg'
+                        : number_format($it['qty_per_package'], 0, ',', '.') . 'g')
+                    : ($it['qty_per_package'] . ' ' . $it['price_unit']);
+                $lines[] = ($idx + 1) . '. ' . $it['name'] . ' (' . $qtyLabel . ') — Rp ' . number_format($it['subtotal_total'], 0, ',', '.');
+                if (count($highlightIds) < 3 && !in_array($it['product_id'], $highlightIds, true)) {
+                    $highlightIds[] = (int) $it['product_id'];
+                }
+            }
+            $lines[] = 'Total estimasi: **Rp ' . number_format($opt['total_all'], 0, ',', '.') . '**';
+            $lines[] = '';
+        }
+
+        $lines[] = 'Semua isi masih bisa ditukar sesuai selera Kak! Klik tombol di bawah untuk lihat 3 opsi lengkap & langsung masukkan ke keranjang:';
+
+        $cardProducts = !empty($highlightIds)
+            ? Product::whereIn('id', $highlightIds)->where('is_active', true)->get()
+            : collect();
+
+        return [
+            'reply'         => implode("\n", $lines),
+            'products'      => $this->formatProductCards($cardProducts),
+            'action_button' => [
+                'label' => 'Rakit & Lihat 3 Opsi di Halaman Hampers',
+                'url'   => route('shop.hampers', ['budget' => $budget, 'occasion' => $occasion]),
+                'icon'  => 'fas fa-gift',
+            ],
+            'quick_replies' => ['Budget 300rb', 'Budget 500rb', 'Budget 1,2 Jt', 'Tanya Admin WA'],
+        ];
+    }
+
+    /**
+     * Parse nominal rupiah Indonesia dari teks bebas ("1.2 jt", "1,5 juta", "500rb", "300 ribu", "1.200.000", "250k").
+     */
+    private function parseIndonesianBudget(string $msg): ?int
+    {
+        if (preg_match('/(\d+(?:[.,]\d+)?)\s*(jt|juta)\b/i', $msg, $m)) {
+            $num = (float) str_replace(',', '.', $m[1]);
+            if ($num > 0) {
+                return (int) round($num * 1000000);
+            }
+        }
+
+        if (preg_match('/(\d+(?:[.,]\d+)?)\s*(rb|ribu|k)\b/i', $msg, $m)) {
+            $num = (float) str_replace(',', '.', $m[1]);
+            if ($num > 0) {
+                return (int) round($num * 1000);
+            }
+        }
+
+        if (preg_match('/\b(\d{1,3}(?:\.\d{3})+)\b/', $msg, $m)) {
+            $val = (int) str_replace('.', '', $m[1]);
+            if ($val >= 10000) {
+                return $val;
+            }
+        }
+
+        if (preg_match('/\b(\d{5,9})\b/', $msg, $m)) {
+            $val = (int) $m[1];
+            if ($val >= 10000) {
+                return $val;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Pilihan quick replies default
      */
     private function getDefaultQuickReplies(): array
     {
         return [
+            'Budget 500rb dapat apa?',
             'Produk Terlaris',
             'Rekomendasi Kurma',
             'Madu Kashmir',
-            'Ibu Hamil & Promil',
             'Oleh-oleh & Hampers',
             'Lokasi Toko',
             'Info Ongkir',

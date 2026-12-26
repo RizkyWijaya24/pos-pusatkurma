@@ -260,6 +260,17 @@ Route::middleware('auth')->group(function () {
         Route::delete('/fixed-expenses/{fixedExpense}', [\App\Http\Controllers\FixedExpenseController::class, 'destroy'])->name('fixed-expenses.destroy');
     });
 
+    // ── Simulasi & Generator Paket Sesuai Budget (Admin, Kasir, Owner) ──
+    Route::middleware('role:admin,kasir,owner')->prefix('budget-planner')->name('budget-planner.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\BudgetPlannerController::class, 'index'])->name('index');
+        Route::post('/generate', [\App\Http\Controllers\BudgetPlannerController::class, 'generate'])->name('generate');
+        Route::post('/export-pdf', [\App\Http\Controllers\BudgetPlannerController::class, 'exportPdf'])->name('export-pdf');
+        Route::get('/templates', [\App\Http\Controllers\BudgetPlannerController::class, 'listTemplates'])->name('templates.index');
+        Route::post('/templates', [\App\Http\Controllers\BudgetPlannerController::class, 'storeTemplate'])->name('templates.store');
+        Route::put('/templates/{template}', [\App\Http\Controllers\BudgetPlannerController::class, 'updateTemplate'])->name('templates.update');
+        Route::delete('/templates/{template}', [\App\Http\Controllers\BudgetPlannerController::class, 'destroyTemplate'])->name('templates.destroy');
+    });
+
     Route::post('/leave-impersonate', [\App\Http\Controllers\CashierController::class, 'leaveImpersonate'])->name('admin.impersonate.leave');
 });
 

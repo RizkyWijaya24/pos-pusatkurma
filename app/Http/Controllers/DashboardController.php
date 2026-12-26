@@ -2073,21 +2073,21 @@ class DashboardController extends Controller
     private function applyChannelScope($query, string $channel)
     {
         if ($channel === 'wholesale') {
-            return $query->where('transaction_type', 'wholesale');
+            return $query->where('transactions.transaction_type', 'wholesale');
         }
         if ($channel === 'online') {
             return $query->where(function ($q) {
-                $q->where('transaction_type', 'online')
-                  ->orWhere('transaction_code', 'like', 'TRX-ONL-%');
+                $q->where('transactions.transaction_type', 'online')
+                  ->orWhere('transactions.transaction_code', 'like', 'TRX-ONL-%');
             });
         }
         if ($channel === 'retail') {
             return $query->where(function ($q) {
-                $q->whereNull('transaction_type')
-                  ->orWhereNotIn('transaction_type', ['wholesale', 'online']);
+                $q->whereNull('transactions.transaction_type')
+                  ->orWhereNotIn('transactions.transaction_type', ['wholesale', 'online']);
             })->where(function ($q) {
-                $q->whereNull('transaction_code')
-                  ->orWhere('transaction_code', 'not like', 'TRX-ONL-%');
+                $q->whereNull('transactions.transaction_code')
+                  ->orWhere('transactions.transaction_code', 'not like', 'TRX-ONL-%');
             });
         }
         return $query;
@@ -2100,7 +2100,7 @@ class DashboardController extends Controller
     {
         $query = \App\Models\Transaction::query();
         if ($branch && $branch !== '') {
-            $query->where('branch', $branch);
+            $query->where('transactions.branch', $branch);
         }
         return $this->applyChannelScope($query, $channel);
     }

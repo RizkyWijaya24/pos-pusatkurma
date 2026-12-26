@@ -44,6 +44,17 @@
 <!-- Divider -->
 <div class="my-2 border-t border-emerald-800/30"></div>
 
+<!-- Simulasi Paket Budget (Admin, Kasir & Owner) -->
+@if(Auth::user()->isAdmin() || Auth::user()->isKasir() || Auth::user()->isOwner())
+<a href="{{ route('budget-planner.index') }}"
+   class="flex items-center gap-3.5 px-4 py-3 rounded-xl font-semibold text-sm transition-all duration-200 {{ request()->routeIs('budget-planner.*') ? 'bg-emerald-800 text-white shadow-md' : 'text-emerald-100 hover:bg-emerald-900/40 hover:text-white' }}">
+    <svg class="h-5 w-5 shrink-0 text-amber-300" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M21 11.25v8.25a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 109.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1114.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
+    </svg>
+    <span>Simulasi Paket Budget</span>
+</a>
+@endif
+
 <!-- Riwayat Transaksi — role-aware link -->
 @if(Auth::user()->isAdmin())
 <a href="{{ route('admin.transactions.index') }}" 

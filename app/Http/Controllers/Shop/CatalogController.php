@@ -586,35 +586,43 @@ class CatalogController extends Controller
     public function hampers()
     {
         $version = PosCache::productsVersion();
-        $data = Cache::store('file')->remember("shop_hampers_v{$version}", 3600, function () {
-            $onlineLocation = $this->getOnlineLocation();
+        $data = Cache::store('file')->remember("shop_hampers_v2_{$version}", 3600, function () {
+            $budgetService = app(\App\Services\BudgetPackageService::class);
 
             $products = Product::where('is_active', true)
                 ->where('is_active_in_shop', true)
                 ->where('is_bundle', false)
+                ->where('selling_price', '>', 0)
                 ->orderBy('category')
                 ->orderBy('name')
                 ->get();
 
-            $stockQuery = ProductStock::whereIn('product_id', $products->pluck('id')->all());
-            if ($onlineLocation) {
-                $stockQuery->where('location_id', $onlineLocation->id);
-            }
-            $stockMap = $stockQuery->get(['product_id', 'stock'])
+            // Satukan stok gabungan semua cabang (konsisten dengan katalog /shop)
+            $stockMap = ProductStock::whereIn('product_id', $products->pluck('id')->all())
+                ->get(['product_id', 'stock'])
                 ->groupBy('product_id')
                 ->map(fn ($rows) => (float) $rows->sum('stock'));
 
-            $products->transform(function ($p) use ($stockMap) {
-                $p->display_stock = (float) ($stockMap[$p->id] ?? 0.0);
+            $products->transform(function ($p) use ($stockMap, $budgetService) {
+                $p->display_stock = $stockMap->has($p->id)
+                    ? (float) $stockMap[$p->id]
+                    : max(0.0, (float) $p->getRawOriginal('stock'));
+                $p->budget_family = $budgetService->detectProductFamily((string) $p->name, $p->category);
                 return $p;
             });
 
             $categories = $products->pluck('category')->unique()->filter()->sort()->values();
 
-            return compact('products', 'categories');
+            // Paket inspirasi yang ditandai Admin/Owner untuk tampil di /shop (0 profit/HPP!)
+            $shopTemplates = $budgetService->listTemplates(null, null, false, true);
+
+            return compact('products', 'categories', 'shopTemplates');
         });
 
-        return view('shop.hampers', $data);
+        $whatsapp = Setting::get('shop_whatsapp', '6281234567890');
+        $shopName = Setting::get('shop_name', 'Pusat Kurma Cianjur');
+
+        return view('shop.hampers', array_merge($data, compact('whatsapp', 'shopName')));
     }
 
     /**

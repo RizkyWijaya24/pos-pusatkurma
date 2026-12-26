@@ -1552,8 +1552,8 @@
                     price_unit: product.unit,
                     selling_price: product.price,
                     image_path: product.img ? product.img.replace('/storage/', '') : null,
-                    weight_grams: 500,
-                    price_tiers: null,
+                    weight_grams: product.weight_grams || 500,
+                    price_tiers: product.price_tiers || null,
                 }, product.qty || 1);
             }
         }

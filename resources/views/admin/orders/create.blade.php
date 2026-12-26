@@ -112,7 +112,48 @@
         shippingCost: {{ (int) old('shipping_cost', 0) }},
         discount: {{ (int) old('discount', 0) }},
         paymentStatus: '{{ old('payment_status', 'pending') }}',
+        prefillNotice: '',
         items: [],
+        init() {
+            try {
+                const raw = sessionStorage.getItem('budget_planner_prefill');
+                if (!raw) return;
+                sessionStorage.removeItem('budget_planner_prefill');
+                const data = JSON.parse(raw);
+                if (!data || !Array.isArray(data.items) || data.items.length === 0) return;
+
+                let loadedCount = 0;
+                data.items.forEach(it => {
+                    const p = this.products.find(prod => Number(prod.id) === Number(it.product_id));
+                    if (!p) return;
+                    const qty = Math.max(1, Number(it.qty) || (p.price_unit === 'gram' ? 500 : 1));
+                    this.items.push({
+                        product_id: p.id,
+                        name: p.name,
+                        price_unit: p.price_unit,
+                        selling_price: p.selling_price,
+                        price_tiers: p.price_tiers,
+                        qty: qty,
+                    });
+                    loadedCount++;
+                });
+
+                this.$nextTick(() => {
+                    const nameEl = document.querySelector('input[name=customer_name]');
+                    const phoneEl = document.querySelector('input[name=customer_phone]');
+                    const notesEl = document.querySelector('input[name=shipping_notes]');
+                    if (nameEl && !nameEl.value && data.customer_name) nameEl.value = data.customer_name;
+                    if (phoneEl && !phoneEl.value && data.customer_phone) phoneEl.value = data.customer_phone;
+                    if (notesEl && !notesEl.value && data.notes) notesEl.value = data.notes;
+                });
+
+                if (loadedCount > 0) {
+                    this.prefillNotice = loadedCount + ' produk dari Simulasi Paket Budget telah dimuat otomatis. Lengkapi alamat penerima lalu simpan.';
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        },
         addProduct(p) {
             const existing = this.items.find(i => i.product_id === p.id);
             const step = p.price_unit === 'gram' ? 500 : 1;
@@ -163,6 +204,13 @@
             ).slice(0, 16);
         }
     }">
+        <template x-if="prefillNotice">
+            <div class="mb-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-bold flex items-center justify-between gap-3">
+                <span x-text="prefillNotice"></span>
+                <button type="button" @click="prefillNotice = ''" class="text-emerald-700 hover:text-emerald-900 font-black px-2">×</button>
+            </div>
+        </template>
+
         @if($errors->any())
             <div class="mb-5 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
                 <ul class="list-disc pl-5 space-y-1">
