@@ -376,8 +376,34 @@
                         this.text = 'Pilih minimal 1 produk untuk dibagikan ke WhatsApp.';
                         return;
                     }
+                    const todayStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
                     const lines = [];
-                    if (this.audience === 'internal') {
+                    if (this.audience === 'formal_store') {
+                        lines.push('*PEMBERITAHUAN RESMI — PRODUK BARU & KETETAPAN HARGA*');
+                        lines.push(`*${this.shopName.toUpperCase()}*`);
+                        lines.push(`Tanggal: ${todayStr}`);
+                        lines.push('');
+                        lines.push('Yth. Seluruh Tim & Kasir Cabang,');
+                        lines.push('Dengan ini kami sampaikan daftar produk baru yang telah resmi terdaftar pada sistem POS beserta ketetapan harga jualnya:');
+                        lines.push('');
+                        picked.forEach((p, idx) => {
+                            lines.push(`${idx + 1}. *${p.name}*`);
+                            lines.push(`   • SKU: ${p.sku || '-'}`);
+                            lines.push(`   • Kategori: ${p.category || '-'}`);
+                            lines.push(`   • Harga Jual: *${this.priceLabel(p)}*`);
+                            if (this.includeReseller && p.reseller_price) {
+                                lines.push(`   • Harga Reseller: ${this.formatRp(p.reseller_price)} / ${p.price_unit}`);
+                            }
+                            lines.push(`   • Stok Tersedia: ${p.stock} ${p.price_unit}`);
+                        });
+                        lines.push('');
+                        lines.push('Mohon agar seluruh kasir dan staf toko menjadikan daftar harga di atas sebagai acuan transaksi. Apabila terdapat kendala stok atau perbedaan data, harap segera berkoordinasi dengan Admin.');
+                        lines.push('');
+                        lines.push('Demikian pemberitahuan ini disampaikan. Atas perhatian dan kerja samanya, kami ucapkan terima kasih.');
+                        lines.push('');
+                        lines.push('Hormat kami,');
+                        lines.push(`*Manajemen ${this.shopName}*`);
+                    } else if (this.audience === 'internal') {
                         lines.push(`*INFO PRODUK BARU & HARGA — ${this.shopName.toUpperCase()}*`);
                         lines.push('Update daftar produk baru & harga aktif di Kasir:');
                         lines.push('');
@@ -431,9 +457,10 @@
                 </div>
 
                 <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200">
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
                         <button type="button" @click="audience = 'customer'; rebuild()" :class="audience === 'customer' ? 'bg-emerald-700 text-white' : 'bg-white text-slate-600 border border-slate-200'" class="px-3 py-1.5 rounded-xl text-xs font-extrabold">Broadcast Customer</button>
-                        <button type="button" @click="audience = 'internal'; rebuild()" :class="audience === 'internal' ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 border border-slate-200'" class="px-3 py-1.5 rounded-xl text-xs font-extrabold">Info Tim / Kasir</button>
+                        <button type="button" @click="audience = 'formal_store'; rebuild()" :class="audience === 'formal_store' ? 'bg-amber-700 text-white' : 'bg-white text-slate-600 border border-slate-200'" class="px-3 py-1.5 rounded-xl text-xs font-extrabold">Formal Grup Toko</button>
+                        <button type="button" @click="audience = 'internal'; rebuild()" :class="audience === 'internal' ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 border border-slate-200'" class="px-3 py-1.5 rounded-xl text-xs font-extrabold">Ringkas Kasir</button>
                     </div>
                     <div class="flex items-center gap-2 text-xs font-bold text-slate-700">
                         <label class="inline-flex items-center gap-1.5 cursor-pointer">

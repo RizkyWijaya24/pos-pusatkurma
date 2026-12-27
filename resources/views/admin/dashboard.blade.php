@@ -304,7 +304,7 @@
         // Share WA Produk Baru + Harga Modal State
         shareWaModal: {
             show: false,
-            audience: 'customer', // 'customer' | 'internal'
+            audience: 'customer', // 'customer' | 'formal_store' | 'internal'
             period: '7d',         // '7d' | '30d' | 'all'
             search: '',
             selectedIds: [],
@@ -1108,9 +1108,40 @@
             }
 
             const shopName = (this.shareWaModal.shopName || 'Pusat Kurma Cianjur').toUpperCase();
+            const shopTitle = this.shareWaModal.shopName || 'Pusat Kurma Cianjur';
+            const todayStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
             const lines = [];
 
-            if (this.shareWaModal.audience === 'internal') {
+            if (this.shareWaModal.audience === 'formal_store') {
+                lines.push('*PEMBERITAHUAN RESMI — PRODUK BARU & KETETAPAN HARGA*');
+                lines.push(`*${shopName}*`);
+                lines.push(`Tanggal: ${todayStr}`);
+                lines.push('');
+                lines.push('Yth. Seluruh Tim & Kasir Cabang,');
+                lines.push('Dengan ini kami sampaikan daftar produk baru yang telah resmi terdaftar pada sistem POS beserta ketetapan harga jualnya:');
+                lines.push('');
+                list.forEach((p, idx) => {
+                    lines.push(`${idx + 1}. *${p.name}*`);
+                    lines.push(`   • SKU: ${p.sku || '-'}`);
+                    lines.push(`   • Kategori: ${p.category || '-'}`);
+                    lines.push(`   • Harga Jual: *${this.formatSharePriceLabel(p)}*`);
+                    if (this.shareWaModal.includeReseller && p.reseller_price && parseInt(p.reseller_price, 10) > 0) {
+                        const rUnit = String(p.price_unit || 'pcs').toLowerCase();
+                        const rText = rUnit === 'gram'
+                            ? `${this.formatRupiah(parseInt(p.reseller_price, 10) * 500)} / 500g`
+                            : `${this.formatRupiah(p.reseller_price)} / ${rUnit}`;
+                        lines.push(`   • Harga Reseller: ${rText}`);
+                    }
+                    lines.push(`   • Stok Tersedia: ${this.formatStock(p.stock || 0, p.price_unit || 'pcs')}`);
+                });
+                lines.push('');
+                lines.push('Mohon agar seluruh kasir dan staf toko menjadikan daftar harga di atas sebagai acuan transaksi. Apabila terdapat kendala stok atau perbedaan data, harap segera berkoordinasi dengan Admin.');
+                lines.push('');
+                lines.push('Demikian pemberitahuan ini disampaikan. Atas perhatian dan kerja samanya, kami ucapkan terima kasih.');
+                lines.push('');
+                lines.push('Hormat kami,');
+                lines.push(`*Manajemen ${shopTitle}*`);
+            } else if (this.shareWaModal.audience === 'internal') {
                 lines.push(`*INFO PRODUK BARU & HARGA — ${shopName}*`);
                 lines.push('Update daftar produk baru & harga aktif di Kasir:');
                 lines.push('');
@@ -6302,7 +6333,7 @@
 
                 <!-- Pilihan Mode & Periode -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200/70">
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
                         <button type="button"
                                 @click="shareWaModal.audience = 'customer'; rebuildShareWaText()"
                                 :class="shareWaModal.audience === 'customer' ? 'bg-emerald-700 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
@@ -6310,10 +6341,16 @@
                             Broadcast Customer
                         </button>
                         <button type="button"
+                                @click="shareWaModal.audience = 'formal_store'; rebuildShareWaText()"
+                                :class="shareWaModal.audience === 'formal_store' ? 'bg-amber-700 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
+                                class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition">
+                            Formal Grup Toko
+                        </button>
+                        <button type="button"
                                 @click="shareWaModal.audience = 'internal'; rebuildShareWaText()"
                                 :class="shareWaModal.audience === 'internal' ? 'bg-slate-800 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
                                 class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition">
-                            Info Tim / Kasir
+                            Ringkas Kasir
                         </button>
                     </div>
                     <div class="flex items-center gap-1 text-[11px] font-bold">
