@@ -12,8 +12,21 @@
                     <p class="text-xs text-slate-400 font-medium">Riwayat produk baru, ganti nama/SKU, update harga modal/jual/grosir, ubah status, &amp; hapus</p>
                 </div>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
                 @if($tableReady)
+                    <form method="POST" action="{{ route('owner.product-logs.backfill') }}"
+                          class="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl"
+                          onsubmit="return confirm('Tarik produk baru yang belum punya log pendaftaran sejak tanggal dipilih? Aman & anti-duplikat.')">
+                        @csrf
+                        <label for="backfill_since_date" class="text-[11px] font-bold text-amber-900 whitespace-nowrap">Tarik sejak:</label>
+                        <input type="date" id="backfill_since_date" name="since_date"
+                               value="{{ request('start_date', now()->subDays(2)->format('Y-m-d')) }}"
+                               class="text-[11px] font-bold border border-amber-300 rounded-lg px-2 py-1 bg-white text-slate-800">
+                        <button type="submit"
+                                class="inline-flex items-center gap-1 text-xs font-extrabold bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg transition-colors shadow-sm whitespace-nowrap">
+                            Tarik ke Log
+                        </button>
+                    </form>
                     <a href="{{ route('owner.product-logs.export', request()->query()) }}"
                        class="inline-flex items-center gap-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl transition-colors shadow-sm">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
@@ -28,6 +41,17 @@
     </x-slot>
 
     <div class="py-6 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto flex flex-col gap-6">
+
+        @if(session('success'))
+            <div class="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 text-xs font-bold text-emerald-900">
+                {{ session('success') }}
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 text-xs font-bold text-rose-800">
+                {{ session('error') }}
+            </div>
+        @endif
 
         @if(!$tableReady)
             <div class="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-sm text-amber-900">

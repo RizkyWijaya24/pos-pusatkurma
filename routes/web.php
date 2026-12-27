@@ -235,6 +235,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/stock-adjustment-log', [\App\Http\Controllers\StockReportController::class, 'adjustmentLog'])->name('stock-adjustment-log');
         Route::get('/product-logs', [\App\Http\Controllers\ProductActivityLogController::class, 'index'])->name('product-logs');
         Route::get('/product-logs/export', [\App\Http\Controllers\ProductActivityLogController::class, 'export'])->name('product-logs.export');
+        Route::post('/product-logs/backfill', [\App\Http\Controllers\ProductActivityLogController::class, 'backfill'])->name('product-logs.backfill');
         Route::get('/dead-stock', [\App\Http\Controllers\StockReportController::class, 'deadStock'])->name('dead-stock');
         Route::get('/dead-stock/export', [\App\Http\Controllers\StockReportController::class, 'exportDeadStock'])->name('dead-stock.export');
 

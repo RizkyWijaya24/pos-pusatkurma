@@ -70,6 +70,99 @@ class ProductActivityLogController extends Controller
     }
 
     /**
+     * Backfill aman (anti-duplikat) untuk menarik produk baru yang didaftarkan sebelum migrasi log dijalankan.
+     */
+    public function backfill(Request $request)
+    {
+        if (!ProductActivityLog::tableReady()) {
+            return redirect()->route('owner.product-logs')
+                ->with('error', 'Tabel log aktivitas produk belum dimigrasi.');
+        }
+
+        $validated = $request->validate([
+            'since_date' => 'nullable|date',
+        ]);
+
+        $sinceDate = !empty($validated['since_date'])
+            ? Carbon::parse($validated['since_date'])->startOfDay()
+            : now()->subDays(7)->startOfDay();
+
+        $alreadyLoggedIds = ProductActivityLog::where('action_type', 'created')
+            ->whereNotNull('product_id')
+            ->pluck('product_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $missingProducts = Product::query()
+            ->where('created_at', '>=', $sinceDate)
+            ->when(!empty($alreadyLoggedIds), fn ($q) => $q->whereNotIn('id', $alreadyLoggedIds))
+            ->orderBy('created_at')
+            ->get();
+
+        if ($missingProducts->isEmpty()) {
+            return redirect()->route('owner.product-logs', ['start_date' => $sinceDate->format('Y-m-d')])
+                ->with('success', 'Semua produk baru sejak ' . $sinceDate->format('d/m/Y') . ' sudah tercatat di log (tidak ada yang terlewat).');
+        }
+
+        // Cek apakah produk terhubung ke PurchaseItem agar sumbernya akurat ('purchase_quick_create' vs 'admin_product')
+        $purchaseProductIds = [];
+        try {
+            $purchaseProductIds = \App\Models\PurchaseItem::whereIn('product_id', $missingProducts->pluck('id')->all())
+                ->pluck('product_id')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->all();
+        } catch (\Throwable) {
+        }
+
+        $actor = ProductActivityLog::currentActor();
+        $inserted = 0;
+
+        foreach ($missingProducts as $product) {
+            $cost = (int) ($product->cost_price ?? 0);
+            $sell = (int) ($product->selling_price ?? 0);
+            $unit = (string) ($product->price_unit ?? 'pcs');
+            $cat  = (string) ($product->category ?? '-');
+            $isDraft = ($sell <= 0 && !$product->is_active);
+            $fromPurchase = in_array((int) $product->id, $purchaseProductIds, true);
+
+            $changes = [
+                'name'          => ['label' => 'Nama Produk', 'old' => null, 'new' => $product->name],
+                'sku'           => ['label' => 'SKU', 'old' => null, 'new' => $product->sku],
+                'category'      => ['label' => 'Kategori', 'old' => null, 'new' => $cat],
+                'cost_price'    => ['label' => 'Harga Modal (HPP)', 'old' => null, 'new' => $cost],
+                'selling_price' => ['label' => 'Harga Jual', 'old' => null, 'new' => $sell],
+                'price_unit'    => ['label' => 'Satuan', 'old' => null, 'new' => $unit],
+            ];
+            if ($product->reseller_price !== null) {
+                $changes['reseller_price'] = ['label' => 'Harga Reseller', 'old' => null, 'new' => (int) $product->reseller_price];
+            }
+
+            $summary = 'Produk baru didaftarkan' . ($isDraft ? ' (Draft)' : '')
+                . " (Kategori: {$cat} · HPP Rp " . number_format($cost, 0, ',', '.')
+                . ' · Jual Rp ' . number_format($sell, 0, ',', '.') . "/{$unit})";
+
+            ProductActivityLog::create([
+                'product_id'      => $product->id,
+                'product_name'    => (string) $product->name,
+                'product_sku'     => $product->sku ? (string) $product->sku : null,
+                'action_type'     => 'created',
+                'source'          => $fromPurchase ? 'purchase_quick_create' : 'admin_product',
+                'summary'         => mb_substr($summary, 0, 500),
+                'changes'         => $changes,
+                'changed_by'      => $actor['id'],
+                'changed_by_name' => $actor['name'],
+                'notes'           => 'Backfill riwayat produk (terdaftar sebelum migrasi tabel log)',
+                'created_at'      => $product->created_at ?? now(),
+            ]);
+            $inserted++;
+        }
+
+        return redirect()->route('owner.product-logs', ['start_date' => $sinceDate->format('Y-m-d')])
+            ->with('success', "Berhasil menarik {$inserted} produk baru sejak " . $sinceDate->format('d/m/Y') . ' ke Log Aktivitas Produk.');
+    }
+
+    /**
      * Export Log Aktivitas Produk sebagai file Excel (.xls) mengikuti filter aktif.
      */
     public function export(Request $request)
