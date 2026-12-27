@@ -63,18 +63,51 @@
             width: 26px; height: 26px; border-radius: 8px; background: #d1fae5; color: #065f46;
             font-weight: 800; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
         }
-        .aoc-cart-list { display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; }
+        .aoc-cart-list { display: flex; flex-direction: column; gap: 10px; max-height: 380px; overflow-y: auto; }
         .aoc-cart-item {
             padding: 12px; border-radius: 14px; background: #f8fafc; border: 1px solid #e2e8f0;
             display: flex; flex-direction: column; gap: 8px;
         }
         .dark .aoc-cart-item { background: #140e29; border-color: rgba(139, 92, 246, 0.25); }
         .aoc-cart-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-        .aoc-cart-bottom { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        .aoc-cart-controls { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr); gap: 8px; align-items: end; }
+        .aoc-mini-label { display: block; font-size: 10.5px; font-weight: 700; color: #64748b; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.03em; }
+        .dark .aoc-mini-label { color: #94a3b8; }
+        .aoc-qty-wrap { display: flex; align-items: center; gap: 5px; }
         .aoc-qty-input {
-            width: 78px; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 5px 8px;
-            font-size: 13px; font-weight: 700; color: #0f172a; background: #fff;
+            width: 72px; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 5px 8px;
+            font-size: 13px; font-weight: 700; color: #0f172a; background: #fff; box-sizing: border-box;
         }
+        .aoc-price-wrap {
+            display: flex; align-items: center; border: 1.5px solid #cbd5e1; border-radius: 8px;
+            background: #fff; overflow: hidden; transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .aoc-price-wrap:focus-within { border-color: #059669; box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.14); }
+        .aoc-price-wrap--cheaper { border-color: #10b981; background: #f0fdf4; }
+        .aoc-price-wrap--higher { border-color: #f59e0b; background: #fffbeb; }
+        .aoc-price-prefix {
+            padding: 5px 6px 5px 8px; font-size: 11.5px; font-weight: 700; color: #64748b; user-select: none;
+        }
+        .aoc-price-input {
+            width: 100%; min-width: 0; border: none; background: transparent; padding: 5px 8px 5px 2px;
+            font-size: 13px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums;
+            outline: none; box-sizing: border-box;
+        }
+        .dark .aoc-qty-input, .dark .aoc-price-wrap { background: #1e1635; border-color: rgba(139, 92, 246, 0.35); }
+        .dark .aoc-qty-input, .dark .aoc-price-input { color: #f8fafc; }
+        .aoc-cart-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px dashed #e2e8f0; }
+        .dark .aoc-cart-bottom { border-color: rgba(139, 92, 246, 0.2); }
+        .aoc-price-badge {
+            display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700;
+            padding: 2px 7px; border-radius: 999px;
+        }
+        .aoc-price-badge--cheaper { background: #dcfce7; color: #166534; }
+        .aoc-price-badge--higher { background: #fef3c7; color: #92400e; }
+        .aoc-price-reset {
+            border: none; background: none; color: #475569; font-size: 11px; font-weight: 700;
+            text-decoration: underline; cursor: pointer; padding: 0 2px;
+        }
+        .aoc-price-reset:hover { color: #0f172a; }
         .aoc-summary { border-top: 1px solid #e2e8f0; margin-top: 14px; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
         .aoc-summary-row { display: flex; justify-content: space-between; color: #475569; }
         .aoc-summary-total {
@@ -113,8 +146,31 @@
         discount: {{ (int) old('discount', 0) }},
         paymentStatus: '{{ old('payment_status', 'pending') }}',
         prefillNotice: '',
+        oldItems: {{ json_encode(array_values(old('items', []))) }},
         items: [],
         init() {
+            if (Array.isArray(this.oldItems) && this.oldItems.length > 0) {
+                this.oldItems.forEach(it => {
+                    const p = this.products.find(prod => Number(prod.id) === Number(it.product_id));
+                    if (!p) return;
+                    const qty = Math.max(1, Number(it.qty) || (p.price_unit === 'gram' ? 500 : 1));
+                    const defaultPrice = this.getTierPrice({ selling_price: p.selling_price, price_tiers: p.price_tiers, qty });
+                    const customPrice = (it.unit_price !== undefined && it.unit_price !== null && it.unit_price !== '')
+                        ? Math.max(0, parseInt(it.unit_price, 10) || 0)
+                        : defaultPrice;
+                    this.items.push({
+                        product_id: p.id,
+                        name: p.name,
+                        price_unit: p.price_unit,
+                        selling_price: p.selling_price,
+                        price_tiers: p.price_tiers,
+                        qty: qty,
+                        unit_price: customPrice,
+                        is_custom_price: customPrice !== defaultPrice,
+                    });
+                });
+                return;
+            }
             try {
                 const raw = sessionStorage.getItem('budget_planner_prefill');
                 if (!raw) return;
@@ -127,6 +183,10 @@
                     const p = this.products.find(prod => Number(prod.id) === Number(it.product_id));
                     if (!p) return;
                     const qty = Math.max(1, Number(it.qty) || (p.price_unit === 'gram' ? 500 : 1));
+                    const defaultPrice = this.getTierPrice({ selling_price: p.selling_price, price_tiers: p.price_tiers, qty });
+                    const customPrice = (it.unit_price !== undefined && it.unit_price !== null && it.unit_price !== '')
+                        ? Math.max(0, parseInt(it.unit_price, 10) || 0)
+                        : defaultPrice;
                     this.items.push({
                         product_id: p.id,
                         name: p.name,
@@ -134,6 +194,8 @@
                         selling_price: p.selling_price,
                         price_tiers: p.price_tiers,
                         qty: qty,
+                        unit_price: customPrice,
+                        is_custom_price: customPrice !== defaultPrice,
                     });
                     loadedCount++;
                 });
@@ -159,33 +221,62 @@
             const step = p.price_unit === 'gram' ? 500 : 1;
             if (existing) {
                 existing.qty = Number(existing.qty) + step;
+                if (!existing.is_custom_price) {
+                    existing.unit_price = this.getTierPrice(existing);
+                }
             } else {
-                this.items.push({
+                const newItem = {
                     product_id: p.id,
                     name: p.name,
                     price_unit: p.price_unit,
                     selling_price: p.selling_price,
                     price_tiers: p.price_tiers,
                     qty: step,
-                });
+                    unit_price: p.selling_price,
+                    is_custom_price: false,
+                };
+                newItem.unit_price = this.getTierPrice(newItem);
+                this.items.push(newItem);
             }
         },
         removeItem(idx) {
             this.items.splice(idx, 1);
         },
-        getUnitPrice(item) {
-            let price = item.selling_price;
+        getTierPrice(item) {
+            let price = parseInt(item.selling_price, 10) || 0;
+            const qty = parseFloat(item.qty) || 0;
             if (Array.isArray(item.price_tiers)) {
                 for (const t of item.price_tiers) {
                     const min = t.min_qty !== '' && t.min_qty !== null ? parseFloat(t.min_qty) : 0;
                     const max = t.max_qty !== '' && t.max_qty !== null && t.max_qty !== undefined ? parseFloat(t.max_qty) : Infinity;
-                    if (item.qty >= min && item.qty <= max) {
-                        price = parseInt(t.price);
+                    if (qty >= min && qty <= max) {
+                        price = parseInt(t.price, 10) || 0;
                         break;
                     }
                 }
             }
             return price;
+        },
+        getUnitPrice(item) {
+            const val = parseInt(item.unit_price, 10);
+            if (!Number.isNaN(val) && val >= 0) return val;
+            return this.getTierPrice(item);
+        },
+        onQtyChange(item) {
+            if (!item.is_custom_price) {
+                item.unit_price = this.getTierPrice(item);
+            }
+        },
+        onPriceChange(item) {
+            const parsed = Math.max(0, parseInt(item.unit_price, 10) || 0);
+            item.is_custom_price = (parsed !== this.getTierPrice(item));
+        },
+        resetItemPrice(item) {
+            item.unit_price = this.getTierPrice(item);
+            item.is_custom_price = false;
+        },
+        getPriceDiff(item) {
+            return this.getUnitPrice(item) - this.getTierPrice(item);
         },
         get subtotal() {
             return this.items.reduce((sum, item) => sum + Math.round(this.getUnitPrice(item) * (parseFloat(item.qty) || 0)), 0);
@@ -325,17 +416,56 @@
                             <input type="hidden" :name="'items[' + idx + '][product_id]'" :value="item.product_id">
                             <div class="aoc-cart-top">
                                 <div class="aoc-prod-name" style="white-space:normal;" x-text="item.name"></div>
-                                <button type="button" @click="removeItem(idx)" style="border:none;background:none;color:#e11d48;font-size:12px;font-weight:700;cursor:pointer;">Hapus</button>
+                                <button type="button" @click="removeItem(idx)" style="border:none;background:none;color:#e11d48;font-size:12px;font-weight:700;cursor:pointer;flex-shrink:0;">Hapus</button>
+                            </div>
+                            <div class="aoc-cart-controls">
+                                <div>
+                                    <label class="aoc-mini-label">Jumlah</label>
+                                    <div class="aoc-qty-wrap">
+                                        <input type="number" step="any" min="1"
+                                               :name="'items[' + idx + '][qty]'"
+                                               x-model="item.qty"
+                                               @input="onQtyChange(item)"
+                                               class="aoc-qty-input">
+                                        <span style="font-size:12px;color:#64748b;font-weight:600;" x-text="item.price_unit"></span>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="aoc-mini-label" x-text="'Harga / ' + item.price_unit"></label>
+                                    <div class="aoc-price-wrap"
+                                         :class="{
+                                             'aoc-price-wrap--cheaper': getPriceDiff(item) < 0,
+                                             'aoc-price-wrap--higher': getPriceDiff(item) > 0
+                                         }">
+                                        <span class="aoc-price-prefix">Rp</span>
+                                        <input type="number" min="0" step="1"
+                                               :name="'items[' + idx + '][unit_price]'"
+                                               x-model="item.unit_price"
+                                               @input="onPriceChange(item)"
+                                               class="aoc-price-input">
+                                    </div>
+                                </div>
                             </div>
                             <div class="aoc-cart-bottom">
-                                <div style="display:flex;align-items:center;gap:6px;">
-                                    <input type="number" step="any" min="1"
-                                           :name="'items[' + idx + '][qty]'"
-                                           x-model="item.qty"
-                                           class="aoc-qty-input">
-                                    <span style="font-size:12px;color:#64748b;font-weight:600;" x-text="item.price_unit"></span>
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+                                    <template x-if="getPriceDiff(item) < 0">
+                                        <span class="aoc-price-badge aoc-price-badge--cheaper"
+                                              x-text="'Lebih murah ' + formatRp(Math.abs(getPriceDiff(item)))"></span>
+                                    </template>
+                                    <template x-if="getPriceDiff(item) > 0">
+                                        <span class="aoc-price-badge aoc-price-badge--higher"
+                                              x-text="'Lebih mahal +' + formatRp(getPriceDiff(item))"></span>
+                                    </template>
+                                    <template x-if="getPriceDiff(item) === 0">
+                                        <span style="font-size:11px;color:#64748b;" x-text="'Harga normal'"></span>
+                                    </template>
+                                    <button type="button"
+                                            x-show="getPriceDiff(item) !== 0"
+                                            @click="resetItemPrice(item)"
+                                            class="aoc-price-reset">Reset</button>
                                 </div>
-                                <div style="font-size:13px;font-weight:800;color:#047857;" x-text="formatRp(getUnitPrice(item) * (parseFloat(item.qty) || 0))"></div>
+                                <div style="font-size:13.5px;font-weight:800;color:#047857;white-space:nowrap;"
+                                     x-text="formatRp(getUnitPrice(item) * (parseFloat(item.qty) || 0))"></div>
                             </div>
                         </div>
                     </template>

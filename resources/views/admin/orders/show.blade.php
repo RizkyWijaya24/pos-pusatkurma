@@ -41,6 +41,56 @@
         selectedLocationId: '{{ $locations->first()?->id ?? '' }}',
         loading: false,
         checkingPayment: false,
+        editingPrices: false,
+        savingPrices: false,
+        shippingCost: {{ (int) $order->shipping_cost }},
+        paymentFee: {{ (int) ($order->payment_fee ?? 0) }},
+        totalDiscount: {{ (int) ($order->coupon_discount ?? 0) + (int) ($order->referral_discount ?? 0) }},
+        priceRows: {{ json_encode($order->orderItems->map(fn ($it) => [
+            'id' => $it->id,
+            'qty' => (float) $it->qty,
+            'price' => (int) $it->price,
+            'original_price' => (int) $it->price,
+            'catalog_price' => $it->product ? (int) $it->product->getPriceForQuantity((float) $it->qty) : (int) $it->price,
+        ])->values()) }},
+        formatRp(num) {
+            return 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(num || 0));
+        },
+        get editedSubtotal() {
+            return this.priceRows.reduce((sum, r) => sum + Math.round((Math.max(0, parseInt(r.price, 10) || 0)) * (parseFloat(r.qty) || 0)), 0);
+        },
+        get editedTotal() {
+            return Math.max(0, this.editedSubtotal + this.shippingCost + this.paymentFee - this.totalDiscount);
+        },
+        cancelEditPrices() {
+            this.priceRows.forEach(r => { r.price = r.original_price; });
+            this.editingPrices = false;
+        },
+        saveItemPrices() {
+            this.savingPrices = true;
+            const csrf = document.querySelector('meta[name=csrf-token]').content;
+            fetch('/admin/orders/{{ $order->id }}/items-price', {
+                method: 'PATCH',
+                headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json', 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    items: this.priceRows.map(r => ({
+                        id: r.id,
+                        price: Math.max(0, parseInt(r.price, 10) || 0)
+                    }))
+                })
+            }).then(r => r.json()).then(data => {
+                this.savingPrices = false;
+                if (data.success) {
+                    if (window.showToast) window.showToast(data.message, 'success');
+                    setTimeout(() => location.reload(), 900);
+                } else {
+                    if (window.showToast) window.showToast(data.message || 'Gagal memperbarui harga.', 'error');
+                }
+            }).catch(() => {
+                this.savingPrices = false;
+                if (window.showToast) window.showToast('Terjadi kesalahan jaringan.', 'error');
+            });
+        },
         openStatus(status) { this.newStatus = status; this.showStatusModal = true; },
         executeStatus() {
             this.loading = true;
@@ -158,13 +208,38 @@
 
                 {{-- Rincian Produk --}}
                 <div class="bg-white dark:bg-dp-800 border border-slate-100 dark:border-dp-700 rounded-2xl shadow-sm overflow-hidden">
-                    <div class="px-5 py-4 border-b border-slate-100 dark:border-dp-700">
+                    <div class="px-5 py-4 border-b border-slate-100 dark:border-dp-700 flex flex-wrap items-center justify-between gap-2">
                         <h3 class="font-extrabold text-slate-700 dark:text-purple-200 text-sm uppercase tracking-wide flex items-center gap-2">
                             <span class="p-1.5 bg-emerald-50 rounded-lg text-emerald-600">
                                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 01-1.12-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007zM8.625 10.5a.375.375 0 11-.75 0 .375.375 0 01.75 0zm7.5 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"/></svg>
                             </span>
                             Rincian Produk Dipesan
                         </h3>
+                        <div class="flex items-center gap-2">
+                            <button type="button"
+                                    x-show="!editingPrices"
+                                    @click="editingPrices = true"
+                                    class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition">
+                                Ubah Harga Item
+                            </button>
+                            <template x-if="editingPrices">
+                                <div class="flex items-center gap-2">
+                                    <button type="button"
+                                            @click="cancelEditPrices()"
+                                            :disabled="savingPrices"
+                                            class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition">
+                                        Batal
+                                    </button>
+                                    <button type="button"
+                                            @click="saveItemPrices()"
+                                            :disabled="savingPrices"
+                                            class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm">
+                                        <span x-show="!savingPrices">Simpan Harga</span>
+                                        <span x-show="savingPrices">Menyimpan...</span>
+                                    </button>
+                                </div>
+                            </template>
+                        </div>
                     </div>
                     <table class="w-full text-sm">
                         <thead>
@@ -176,7 +251,11 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-50 dark:divide-dp-700">
-                            @foreach($order->orderItems as $item)
+                            @foreach($order->orderItems as $idx => $item)
+                                @php
+                                    $catalogPrice = $item->product ? (int) $item->product->getPriceForQuantity((float) $item->qty) : (int) $item->price;
+                                    $priceDiff = (int) $item->price - $catalogPrice;
+                                @endphp
                                 <tr class="hover:bg-slate-50/50 dark:hover:bg-dp-700/30 transition-colors">
                                     <td class="px-5 py-3.5">
                                         <div class="font-bold text-slate-800 dark:text-purple-100">
@@ -193,10 +272,35 @@
                                         </span>
                                     </td>
                                     <td class="px-4 py-3.5 text-right">
-                                        <span class="font-semibold text-slate-600 dark:text-purple-300">Rp {{ number_format($item->price, 0, ',', '.') }}</span>
+                                        <div x-show="!editingPrices">
+                                            <span class="font-semibold text-slate-600 dark:text-purple-300">Rp {{ number_format($item->price, 0, ',', '.') }}</span>
+                                            @if($priceDiff < 0)
+                                                <div style="font-size:11px;" class="font-bold text-emerald-600">Lebih murah Rp {{ number_format(abs($priceDiff), 0, ',', '.') }}</div>
+                                            @elseif($priceDiff > 0)
+                                                <div style="font-size:11px;" class="font-bold text-amber-600">Lebih mahal +Rp {{ number_format($priceDiff, 0, ',', '.') }}</div>
+                                            @endif
+                                        </div>
+                                        <div x-show="editingPrices" style="display:none;" class="flex flex-col items-end gap-1">
+                                            <div class="inline-flex items-center border border-slate-300 dark:border-dp-600 rounded-lg bg-white dark:bg-dp-800 overflow-hidden focus-within:border-emerald-500">
+                                                <span class="px-2 text-xs font-bold text-slate-400">Rp</span>
+                                                <input type="number" min="0" step="1"
+                                                       x-model="priceRows[{{ $idx }}].price"
+                                                       style="width:110px;"
+                                                       class="py-1.5 pr-2 text-right text-xs font-bold text-slate-800 dark:text-slate-100 bg-transparent border-0 focus:ring-0">
+                                            </div>
+                                            <div style="font-size:11px;" class="flex items-center gap-1.5">
+                                                <span class="text-slate-400">Normal: {{ number_format($catalogPrice, 0, ',', '.') }}</span>
+                                                <button type="button"
+                                                        x-show="parseInt(priceRows[{{ $idx }}].price, 10) !== priceRows[{{ $idx }}].catalog_price"
+                                                        @click="priceRows[{{ $idx }}].price = priceRows[{{ $idx }}].catalog_price"
+                                                        class="text-emerald-700 font-bold underline">Reset</button>
+                                            </div>
+                                        </div>
                                     </td>
                                     <td class="px-5 py-3.5 text-right">
-                                        <span class="font-bold text-slate-800 dark:text-purple-100">Rp {{ number_format($item->subtotal, 0, ',', '.') }}</span>
+                                        <span x-show="!editingPrices" class="font-bold text-slate-800 dark:text-purple-100">Rp {{ number_format($item->subtotal, 0, ',', '.') }}</span>
+                                        <span x-show="editingPrices" style="display:none;" class="font-bold text-emerald-700 dark:text-emerald-400"
+                                              x-text="formatRp(Math.max(0, parseInt(priceRows[{{ $idx }}].price, 10) || 0) * priceRows[{{ $idx }}].qty)"></span>
                                     </td>
                                 </tr>
                             @endforeach
@@ -204,12 +308,24 @@
                         <tfoot class="border-t-2 border-slate-200 dark:border-dp-600 bg-slate-50 dark:bg-dp-700">
                             <tr>
                                 <td colspan="3" class="px-5 py-3 text-right text-sm font-semibold text-slate-500 dark:text-purple-300">Subtotal Produk</td>
-                                <td class="px-5 py-3 text-right font-bold text-slate-700 dark:text-purple-200">Rp {{ number_format($order->subtotal_amount, 0, ',', '.') }}</td>
+                                <td class="px-5 py-3 text-right font-bold text-slate-700 dark:text-purple-200">
+                                    <span x-show="!editingPrices">Rp {{ number_format($order->subtotal_amount, 0, ',', '.') }}</span>
+                                    <span x-show="editingPrices" style="display:none;" x-text="formatRp(editedSubtotal)"></span>
+                                </td>
                             </tr>
                             <tr>
                                 <td colspan="3" class="px-5 py-2 text-right text-sm font-semibold text-amber-600">Ongkos Kirim ({{ $order->shipping_courier }} {{ $order->shipping_service }})</td>
                                 <td class="px-5 py-2 text-right font-bold text-amber-700">Rp {{ number_format($order->shipping_cost, 0, ',', '.') }}</td>
                             </tr>
+                            @php
+                                $orderDiscount = (int) ($order->coupon_discount ?? 0) + (int) ($order->referral_discount ?? 0);
+                            @endphp
+                            @if($orderDiscount > 0)
+                            <tr>
+                                <td colspan="3" class="px-5 py-2 text-right text-sm font-semibold text-rose-600">Diskon</td>
+                                <td class="px-5 py-2 text-right font-bold text-rose-600">- Rp {{ number_format($orderDiscount, 0, ',', '.') }}</td>
+                            </tr>
+                            @endif
                             @if(($order->payment_fee ?? 0) > 0)
                             <tr>
                                 <td colspan="3" class="px-5 py-2 text-right text-sm font-semibold text-blue-600 dark:text-blue-400">
@@ -231,7 +347,10 @@
                             @endif
                             <tr>
                                 <td colspan="3" class="px-5 py-3 text-right text-base font-extrabold text-slate-800 dark:text-purple-100">TOTAL PEMBAYARAN</td>
-                                <td class="px-5 py-3 text-right font-black text-lg text-emerald-700 dark:text-emerald-400">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</td>
+                                <td class="px-5 py-3 text-right font-black text-lg text-emerald-700 dark:text-emerald-400">
+                                    <span x-show="!editingPrices">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</span>
+                                    <span x-show="editingPrices" style="display:none;" x-text="formatRp(editedTotal)"></span>
+                                </td>
                             </tr>
                         </tfoot>
                     </table>

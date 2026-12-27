@@ -281,6 +281,7 @@ class OrderController extends Controller
             'items' => 'required|array|min:1|max:50',
             'items.*.product_id' => 'required|integer|exists:products,id',
             'items.*.qty' => 'required|numeric|min:1|max:100000',
+            'items.*.unit_price' => 'nullable|integer|min:0|max:1000000000',
         ]);
 
         $productIds = collect($validated['items'])->pluck('product_id')->unique()->values()->all();
@@ -296,7 +297,8 @@ class OrderController extends Controller
                     continue;
                 }
                 $qty = (float) $row['qty'];
-                $unitPrice = $product->getPriceForQuantity($qty);
+                $hasCustomPrice = array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '';
+                $unitPrice = $hasCustomPrice ? (int) $row['unit_price'] : (int) $product->getPriceForQuantity($qty);
                 $lineTotal = (int) round($unitPrice * $qty);
                 $subtotal += $lineTotal;
 
@@ -347,6 +349,85 @@ class OrderController extends Controller
 
         return redirect()->route('admin.orders.show', $order)
             ->with('success', 'Pesanan online ' . $order->order_code . ' berhasil ditambahkan.');
+    }
+
+    /**
+     * PATCH /admin/orders/{order}/items-price
+     * Ubah harga satuan per item pada pesanan online (bisa lebih murah atau lebih mahal)
+     * dan sinkronkan subtotal/total pesanan (+ transaksi jika sudah lunas).
+     */
+    public function updateItemPrices(Request $request, Order $order)
+    {
+        $validated = $request->validate([
+            'items' => 'required|array|min:1',
+            'items.*.id' => 'required|integer',
+            'items.*.price' => 'required|integer|min:0|max:1000000000',
+        ]);
+
+        try {
+            $freshOrder = \Illuminate\Support\Facades\DB::transaction(function () use ($order, $validated) {
+                $locked = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
+                $locked->load('orderItems.product');
+
+                $priceMap = collect($validated['items'])->keyBy('id');
+                $newSubtotal = 0;
+
+                foreach ($locked->orderItems as $item) {
+                    if ($priceMap->has($item->id)) {
+                        $newPrice = (int) $priceMap->get($item->id)['price'];
+                        $newLineSubtotal = (int) round($newPrice * (float) $item->qty);
+                        $item->update([
+                            'price' => $newPrice,
+                            'subtotal' => $newLineSubtotal,
+                        ]);
+                        $newSubtotal += $newLineSubtotal;
+                    } else {
+                        $newSubtotal += (int) $item->subtotal;
+                    }
+                }
+
+                $totalDiscount = (int) ($locked->coupon_discount ?? 0) + (int) ($locked->referral_discount ?? 0);
+                $newTotal = max(0, $newSubtotal + (int) $locked->shipping_cost + (int) ($locked->payment_fee ?? 0) - $totalDiscount);
+
+                $locked->update([
+                    'subtotal_amount' => $newSubtotal,
+                    'total_amount' => $newTotal,
+                ]);
+
+                // Jika pesanan sudah masuk ke tabel transactions (lunas), ikut sinkronkan nominal & ringkasan itemnya
+                $trx = Transaction::where('transaction_code', 'TRX-ONL-' . $locked->order_code)->first();
+                if ($trx) {
+                    $locked->load('orderItems.product');
+                    $itemsSummary = $locked->orderItems->map(function ($item) {
+                        $name = $item->product->name ?? ('Produk #' . $item->product_id);
+                        $unit = $item->product->price_unit ?? 'pcs';
+                        return $name . ' (' . $item->qty . ' ' . $unit . ' x ' . (int) $item->price . ')';
+                    })->join(', ');
+
+                    $trx->update([
+                        'items_summary' => $itemsSummary,
+                        'total_price' => $newSubtotal,
+                    ]);
+                }
+
+                return $locked->fresh('orderItems.product');
+            });
+        } catch (\Throwable $e) {
+            Log::error("Order #{$order->order_code} updateItemPrices failed: " . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal memperbarui harga item: ' . $e->getMessage(),
+            ], 422);
+        }
+
+        Log::info("Order #{$order->order_code} item prices updated by admin " . auth()->id() . " -> total={$freshOrder->total_amount}");
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Harga item pesanan berhasil diperbarui.',
+            'subtotal_amount' => (int) $freshOrder->subtotal_amount,
+            'total_amount' => (int) $freshOrder->total_amount,
+        ]);
     }
 
     /**

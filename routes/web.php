@@ -154,6 +154,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/orders/create', [\App\Http\Controllers\OrderController::class, 'create'])->name('orders.create');
         Route::post('/orders', [\App\Http\Controllers\OrderController::class, 'store'])->name('orders.store');
         Route::get('/orders/{order}', [\App\Http\Controllers\OrderController::class, 'show'])->name('orders.show');
+        Route::patch('/orders/{order}/items-price', [\App\Http\Controllers\OrderController::class, 'updateItemPrices'])->name('orders.update-items-price');
         Route::post('/orders/{order}/status', [\App\Http\Controllers\OrderController::class, 'updateStatus'])->name('orders.update-status');
         Route::get('/orders/{order}/check-payment', [\App\Http\Controllers\OrderController::class, 'checkPayment'])->name('orders.check-payment');
         Route::get('/orders/{order}/receipt-pdf', [\App\Http\Controllers\OrderController::class, 'receiptPdf'])->name('orders.receipt-pdf');
