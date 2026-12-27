@@ -300,6 +300,20 @@
             activate_shop: false,
             submitting: false,
         },
+
+        // Share WA Produk Baru + Harga Modal State
+        shareWaModal: {
+            show: false,
+            audience: 'customer', // 'customer' | 'internal'
+            period: '7d',         // '7d' | '30d' | 'all'
+            search: '',
+            selectedIds: [],
+            includeReseller: false,
+            includeShopLink: true,
+            customText: '',
+            shopName: @js($settings['shop_name'] ?? 'Pusat Kurma Cianjur'),
+            shopUrl: @js(url('/shop')),
+        },
         
         // Wholesale Form State
         wholesaleCustomersList: @js($wholesaleCustomers ?? []),
@@ -976,6 +990,185 @@
 
         get selectedDraftProducts() {
             return this.draftProducts.filter(p => this.selectedDraftIds.includes(p.id));
+        },
+
+        isProductRecent(p, days) {
+            if (!p || !p.created_at) return false;
+            const created = new Date(p.created_at).getTime();
+            if (isNaN(created)) return false;
+            return (Date.now() - created) <= (days * 86400 * 1000);
+        },
+
+        get recentNewProducts() {
+            return this.products
+                .filter(p => (parseFloat(p.selling_price) || 0) > 0 && (p.is_active !== undefined ? Boolean(p.is_active) : true) && this.isProductRecent(p, 7))
+                .sort((a, b) => (b.id || 0) - (a.id || 0));
+        },
+
+        get shareWaCandidateProducts() {
+            const q = (this.shareWaModal.search || '').trim().toLowerCase();
+            return this.products
+                .filter(p => {
+                    if ((parseFloat(p.selling_price) || 0) <= 0) return false;
+                    if (p.is_active !== undefined && !Boolean(p.is_active)) return false;
+                    if (this.shareWaModal.period === '7d' && !this.isProductRecent(p, 7)) return false;
+                    if (this.shareWaModal.period === '30d' && !this.isProductRecent(p, 30)) return false;
+                    if (q) {
+                        const matchName = (p.name || '').toLowerCase().includes(q);
+                        const matchSku = (p.sku || '').toLowerCase().includes(q);
+                        const matchCat = (p.category || '').toLowerCase().includes(q);
+                        if (!matchName && !matchSku && !matchCat) return false;
+                    }
+                    return true;
+                })
+                .sort((a, b) => (b.id || 0) - (a.id || 0));
+        },
+
+        get selectedShareProducts() {
+            const idSet = new Set(this.shareWaModal.selectedIds);
+            return this.products
+                .filter(p => idSet.has(p.id) && (parseFloat(p.selling_price) || 0) > 0)
+                .sort((a, b) => (b.id || 0) - (a.id || 0));
+        },
+
+        openShareWaModal(singleProduct = null) {
+            this.shareWaModal.search = '';
+            if (singleProduct && singleProduct.id) {
+                this.shareWaModal.period = 'all';
+                this.shareWaModal.selectedIds = [singleProduct.id];
+            } else {
+                const recent7 = this.recentNewProducts;
+                if (recent7.length > 0) {
+                    this.shareWaModal.period = '7d';
+                    this.shareWaModal.selectedIds = recent7.slice(0, 20).map(p => p.id);
+                } else {
+                    const recent30 = this.products
+                        .filter(p => (parseFloat(p.selling_price) || 0) > 0 && (p.is_active !== undefined ? Boolean(p.is_active) : true) && this.isProductRecent(p, 30))
+                        .sort((a, b) => (b.id || 0) - (a.id || 0));
+                    if (recent30.length > 0) {
+                        this.shareWaModal.period = '30d';
+                        this.shareWaModal.selectedIds = recent30.slice(0, 20).map(p => p.id);
+                    } else {
+                        this.shareWaModal.period = 'all';
+                        this.shareWaModal.selectedIds = this.products
+                            .filter(p => (parseFloat(p.selling_price) || 0) > 0 && (p.is_active !== undefined ? Boolean(p.is_active) : true))
+                            .sort((a, b) => (b.id || 0) - (a.id || 0))
+                            .slice(0, 10)
+                            .map(p => p.id);
+                    }
+                }
+            }
+            this.rebuildShareWaText();
+            this.shareWaModal.show = true;
+        },
+
+        toggleShareProduct(id) {
+            if (this.shareWaModal.selectedIds.includes(id)) {
+                this.shareWaModal.selectedIds = this.shareWaModal.selectedIds.filter(i => i !== id);
+            } else {
+                this.shareWaModal.selectedIds = [...this.shareWaModal.selectedIds, id];
+            }
+            this.rebuildShareWaText();
+        },
+
+        toggleSelectAllShare(selectAll) {
+            if (selectAll) {
+                const visibleIds = this.shareWaCandidateProducts.map(p => p.id);
+                this.shareWaModal.selectedIds = Array.from(new Set([...this.shareWaModal.selectedIds, ...visibleIds]));
+            } else {
+                this.shareWaModal.selectedIds = [];
+            }
+            this.rebuildShareWaText();
+        },
+
+        formatSharePriceLabel(p) {
+            const unit = String(p.price_unit || 'pcs').toLowerCase();
+            const sell = parseInt(p.selling_price, 10) || 0;
+            if (unit === 'gram') {
+                let p500 = sell * 500;
+                let p1000 = sell * 1000;
+                if (Array.isArray(p.price_tiers)) {
+                    for (const t of p.price_tiers) {
+                        const min = parseFloat(t.min_qty) || 0;
+                        const max = t.max_qty !== '' && t.max_qty !== null && t.max_qty !== undefined ? parseFloat(t.max_qty) : Infinity;
+                        if (500 >= min && 500 <= max) p500 = (parseInt(t.price, 10) || sell) * 500;
+                        if (1000 >= min && 1000 <= max) p1000 = (parseInt(t.price, 10) || sell) * 1000;
+                    }
+                }
+                return `${this.formatRupiah(p500)} / 500g (${this.formatRupiah(p1000)} / kg)`;
+            }
+            return `${this.formatRupiah(sell)} / ${unit}`;
+        },
+
+        rebuildShareWaText() {
+            const list = this.selectedShareProducts;
+            if (list.length === 0) {
+                this.shareWaModal.customText = 'Pilih minimal 1 produk untuk membuat pesan WhatsApp.';
+                return;
+            }
+
+            const shopName = (this.shareWaModal.shopName || 'Pusat Kurma Cianjur').toUpperCase();
+            const lines = [];
+
+            if (this.shareWaModal.audience === 'internal') {
+                lines.push(`*INFO PRODUK BARU & HARGA — ${shopName}*`);
+                lines.push('Update daftar produk baru & harga aktif di Kasir:');
+                lines.push('');
+                list.forEach((p, idx) => {
+                    lines.push(`${idx + 1}. *${p.name}* (${p.sku || '-'})`);
+                    lines.push(`   • Kategori: ${p.category || '-'}`);
+                    lines.push(`   • Harga Jual: *${this.formatSharePriceLabel(p)}*`);
+                    if (this.shareWaModal.includeReseller && p.reseller_price && parseInt(p.reseller_price, 10) > 0) {
+                        const rUnit = String(p.price_unit || 'pcs').toLowerCase();
+                        const rText = rUnit === 'gram'
+                            ? `${this.formatRupiah(parseInt(p.reseller_price, 10) * 500)} / 500g`
+                            : `${this.formatRupiah(p.reseller_price)} / ${rUnit}`;
+                        lines.push(`   • Harga Reseller: ${rText}`);
+                    }
+                    lines.push(`   • Stok: ${this.formatStock(p.stock || 0, p.price_unit || 'pcs')}`);
+                });
+                lines.push('');
+                lines.push('Mohon dicatat & siap ditawarkan ke pelanggan ya tim 🙏');
+            } else {
+                lines.push(`Assalamu'alaikum Kak 😊`);
+                lines.push(`*READY PRODUK BARU DI ${shopName}* ✨`);
+                lines.push('');
+                list.forEach((p, idx) => {
+                    lines.push(`${idx + 1}. *${p.name}*`);
+                    lines.push(`   Harga: *${this.formatSharePriceLabel(p)}*`);
+                    if (this.shareWaModal.includeReseller && p.reseller_price && parseInt(p.reseller_price, 10) > 0) {
+                        const rUnit = String(p.price_unit || 'pcs').toLowerCase();
+                        const rText = rUnit === 'gram'
+                            ? `${this.formatRupiah(parseInt(p.reseller_price, 10) * 500)} / 500g`
+                            : `${this.formatRupiah(p.reseller_price)} / ${rUnit}`;
+                        lines.push(`   Khusus Reseller: ${rText}`);
+                    }
+                });
+                lines.push('');
+                lines.push('Stok ready & fresh! Minat langsung balas chat ini ya Kak 🙏');
+                if (this.shareWaModal.includeShopLink && this.shareWaModal.shopUrl) {
+                    lines.push(`Lihat katalog lengkap: ${this.shareWaModal.shopUrl}`);
+                }
+            }
+
+            this.shareWaModal.customText = lines.join('\n');
+        },
+
+        async copyShareWaText() {
+            if (this.selectedShareProducts.length === 0) {
+                this.showToast('Pilih minimal 1 produk terlebih dahulu.', 'warning');
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(this.shareWaModal.customText);
+                this.showToast('Teks Share WA produk baru berhasil disalin!', 'success');
+            } catch (e) {
+                this.showToast('Gagal menyalin otomatis. Silakan salin manual dari kotak teks.', 'warning');
+            }
+        },
+
+        getShareWaUrl() {
+            return 'https://wa.me/?text=' + encodeURIComponent(this.shareWaModal.customText || '');
         },
 
         roundSuggestedPrice(amount) {
@@ -2665,6 +2858,19 @@
                         </template>
                     </button>
 
+                    <!-- Share WA Produk Baru -->
+                    <button type="button"
+                            @click="openShareWaModal()"
+                            class="col-span-2 sm:col-span-1 order-2 sm:order-2 px-3 sm:px-4 py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs sm:text-sm transition duration-150 flex items-center justify-center gap-1.5 sm:gap-2 shadow-md shadow-emerald-600/20 active:scale-95 text-center">
+                        <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                        </svg>
+                        <span>Share WA Produk Baru</span>
+                        <template x-if="recentNewProducts.length > 0">
+                            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-white/25 text-white shrink-0" x-text="recentNewProducts.length"></span>
+                        </template>
+                    </button>
+
                     <!-- Upload Foto AI (Right 50% on mobile) -->
                     <a href="{{ route('admin.products.fast-upload') }}"
                        class="col-span-1 order-3 sm:order-2 px-3 sm:px-5 py-2.5 sm:py-3 bg-violet-600 hover:bg-violet-700 text-white rounded-xl font-bold text-xs sm:text-sm transition duration-150 flex items-center justify-center gap-1.5 sm:gap-2 shadow-md shadow-violet-600/20 active:scale-95 text-center">
@@ -2893,6 +3099,16 @@
                                                     class="p-2 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-xl transition duration-150">
                                                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                                                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                </svg>
+                                            </button>
+                                        </template>
+                                        <template x-if="!isDraftProduct(p) && (parseFloat(p.selling_price) || 0) > 0">
+                                            <button type="button"
+                                                    @click="openShareWaModal(p)"
+                                                    title="Share WA Produk &amp; Harga"
+                                                    class="p-2 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-xl transition duration-150">
+                                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
                                                 </svg>
                                             </button>
                                         </template>
@@ -6048,6 +6264,153 @@
                     </div>
                 </div>
 
+            </div>
+        </div>
+
+        <!-- MODAL SHARE WA PRODUK BARU + HARGA -->
+        <div x-show="shareWaModal.show"
+             x-transition:enter="transition ease-out duration-200"
+             x-transition:enter-start="opacity-0"
+             x-transition:enter-end="opacity-100"
+             x-transition:leave="transition ease-in duration-150"
+             x-transition:leave-start="opacity-100"
+             x-transition:leave-end="opacity-0"
+             class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+             style="display: none;"
+             @keydown.escape.window="shareWaModal.show = false">
+
+            <div class="modal-card bg-white rounded-3xl p-6 w-full max-w-2xl border border-slate-100 shadow-2xl flex flex-col gap-4 max-h-[92vh] overflow-y-auto" @click.away="shareWaModal.show = false">
+                <!-- Header -->
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 class="font-extrabold text-slate-800 text-base">Share WA Produk Baru &amp; Harganya</h3>
+                            <p class="text-xs text-slate-500">Pilih produk baru lalu bagikan daftar harga rapi ke WhatsApp customer, reseller, atau grup kasir.</p>
+                        </div>
+                    </div>
+                    <button type="button" @click="shareWaModal.show = false" class="p-2 text-slate-400 hover:text-slate-600 rounded-xl transition">
+                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Pilihan Mode & Periode -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200/70">
+                    <div class="flex items-center gap-1.5">
+                        <button type="button"
+                                @click="shareWaModal.audience = 'customer'; rebuildShareWaText()"
+                                :class="shareWaModal.audience === 'customer' ? 'bg-emerald-700 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
+                                class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition">
+                            Broadcast Customer
+                        </button>
+                        <button type="button"
+                                @click="shareWaModal.audience = 'internal'; rebuildShareWaText()"
+                                :class="shareWaModal.audience === 'internal' ? 'bg-slate-800 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
+                                class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition">
+                            Info Tim / Kasir
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-1 text-[11px] font-bold">
+                        <button type="button" @click="shareWaModal.period = '7d'" :class="shareWaModal.period === '7d' ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-white text-slate-600 border-slate-200'" class="px-2.5 py-1 rounded-lg border transition">Baru 7 Hari</button>
+                        <button type="button" @click="shareWaModal.period = '30d'" :class="shareWaModal.period === '30d' ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-white text-slate-600 border-slate-200'" class="px-2.5 py-1 rounded-lg border transition">30 Hari</button>
+                        <button type="button" @click="shareWaModal.period = 'all'" :class="shareWaModal.period === 'all' ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-white text-slate-600 border-slate-200'" class="px-2.5 py-1 rounded-lg border transition">Semua Aktif</button>
+                    </div>
+                </div>
+
+                <!-- Opsi Tambahan & Search -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-700">
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                            <input type="checkbox" x-model="shareWaModal.includeReseller" @change="rebuildShareWaText()" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 h-4 w-4">
+                            <span>Sertakan Harga Reseller</span>
+                        </label>
+                        <label x-show="shareWaModal.audience === 'customer'" class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                            <input type="checkbox" x-model="shareWaModal.includeShopLink" @change="rebuildShareWaText()" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 h-4 w-4">
+                            <span>Sertakan Link Katalog /shop</span>
+                        </label>
+                    </div>
+                    <input type="text"
+                           x-model="shareWaModal.search"
+                           placeholder="Cari produk..."
+                           class="w-full sm:w-52 text-xs font-semibold border-slate-200 rounded-xl py-1.5 px-3 focus:border-emerald-500 focus:ring-emerald-500">
+                </div>
+
+                <!-- Checklist Produk -->
+                <div class="flex flex-col gap-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold text-slate-700">
+                            Pilih Produk (<span x-text="selectedShareProducts.length"></span> dipilih · <span x-text="shareWaCandidateProducts.length"></span> tampil)
+                        </span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" @click="toggleSelectAllShare(true)" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-extrabold transition">Centang Semua</button>
+                            <button type="button" @click="toggleSelectAllShare(false)" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 rounded-lg text-[11px] font-extrabold transition">Uncentang Semua</button>
+                        </div>
+                    </div>
+
+                    <div class="max-h-44 overflow-y-auto border border-slate-200 rounded-2xl divide-y divide-slate-100">
+                        <template x-if="shareWaCandidateProducts.length === 0">
+                            <div class="p-5 text-center text-xs text-slate-400 font-semibold">
+                                Tidak ada produk aktif pada filter ini. Coba klik "30 Hari" atau "Semua Aktif".
+                            </div>
+                        </template>
+                        <template x-for="p in shareWaCandidateProducts" :key="p.id">
+                            <label class="flex items-center justify-between gap-3 p-2.5 hover:bg-emerald-50/50 cursor-pointer transition">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <input type="checkbox"
+                                           :checked="shareWaModal.selectedIds.includes(p.id)"
+                                           @change="toggleShareProduct(p.id)"
+                                           class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 h-4 w-4 shrink-0 cursor-pointer">
+                                    <div class="min-w-0">
+                                        <div class="text-xs font-extrabold text-slate-800 truncate" x-text="p.name"></div>
+                                        <div class="text-[10px] text-slate-500" x-text="(p.category || '-') + ' · Stok: ' + formatStock(p.stock || 0, p.price_unit || 'pcs')"></div>
+                                    </div>
+                                </div>
+                                <div class="text-right shrink-0 text-xs font-black text-emerald-700" x-text="formatSharePriceLabel(p)"></div>
+                            </label>
+                        </template>
+                    </div>
+                </div>
+
+                <!-- Pratinjau Pesan WA (Bisa Diedit) -->
+                <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-slate-700">Pratinjau Pesan WhatsApp (bisa diedit langsung)</span>
+                        <button type="button" @click="rebuildShareWaText()" class="text-[11px] font-bold text-emerald-700 hover:underline">Reset Format</button>
+                    </div>
+                    <textarea x-model="shareWaModal.customText"
+                              rows="8"
+                              class="w-full text-xs border-slate-200 rounded-2xl p-3 bg-emerald-50/40 focus:bg-white focus:border-emerald-500 focus:ring-emerald-500 leading-relaxed font-sans"></textarea>
+                </div>
+
+                <!-- Footer -->
+                <div class="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button type="button" @click="shareWaModal.show = false" class="w-full sm:w-auto px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition">
+                        Tutup
+                    </button>
+                    <button type="button"
+                            @click="copyShareWaText()"
+                            :disabled="selectedShareProducts.length === 0"
+                            class="w-full sm:w-auto px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 text-emerald-800 border border-emerald-200 font-extrabold text-xs rounded-xl transition">
+                        Salin Teks
+                    </button>
+                    <a :href="selectedShareProducts.length > 0 ? getShareWaUrl() : '#'"
+                       :target="selectedShareProducts.length > 0 ? '_blank' : '_self'"
+                       rel="noopener noreferrer"
+                       @click="if(selectedShareProducts.length === 0){ $event.preventDefault(); showToast('Pilih minimal 1 produk terlebih dahulu!', 'warning'); }"
+                       :class="selectedShareProducts.length > 0 ? 'bg-emerald-600 hover:bg-emerald-700 shadow-md shadow-emerald-600/20' : 'bg-slate-300 cursor-not-allowed'"
+                       class="w-full sm:w-auto px-5 py-2.5 text-white font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                        </svg>
+                        <span>Buka &amp; Share ke WhatsApp</span>
+                    </a>
+                </div>
             </div>
         </div>
 

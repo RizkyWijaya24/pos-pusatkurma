@@ -18,7 +18,7 @@ class DashboardController extends Controller
         // Load productStocks agar accessor getStockAttribute mengembalikan total semua cabang
         $products = Product::select('id', 'sku', 'name', 'category', 'cost_price', 'selling_price',
                                     'price_unit', 'image_path', 'stock', 'weight_grams', 'price_tiers', 'is_bundle', 'is_active_in_shop', 'is_active',
-                                    'reseller_price', 'is_point_eligible')
+                                    'reseller_price', 'is_point_eligible', 'created_at')
                            ->with(['bundleItems', 'productStocks'])
                            ->get();
 

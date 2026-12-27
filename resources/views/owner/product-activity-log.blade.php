@@ -27,6 +27,16 @@
                             Tarik ke Log
                         </button>
                     </form>
+                    @if(!empty($shareProducts))
+                        <button type="button"
+                                onclick="window.dispatchEvent(new CustomEvent('open-share-wa-logs'))"
+                                class="inline-flex items-center gap-1.5 text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 py-2 rounded-xl transition-colors shadow-sm">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                            </svg>
+                            <span>Share WA Produk Baru ({{ count($shareProducts) }})</span>
+                        </button>
+                    @endif
                     <a href="{{ route('owner.product-logs.export', request()->query()) }}"
                        class="inline-flex items-center gap-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl transition-colors shadow-sm">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
@@ -309,4 +319,172 @@
             </div>
         @endif
     </div>
+
+    @if($tableReady && !empty($shareProducts))
+        <script type="application/json" id="log-share-products-data">@json($shareProducts)</script>
+        <div x-data="{
+                show: false,
+                items: JSON.parse(document.getElementById('log-share-products-data').textContent || '[]'),
+                selectedIds: [],
+                audience: 'customer',
+                includeReseller: false,
+                includeShopLink: true,
+                text: '',
+                copied: false,
+                shopName: @js($shopName ?? 'Pusat Kurma Cianjur'),
+                shopUrl: @js($shopUrl ?? url('/shop')),
+                init() {
+                    window.addEventListener('open-share-wa-logs', () => {
+                        this.selectedIds = this.items.map(p => p.id);
+                        this.rebuild();
+                        this.show = true;
+                    });
+                },
+                formatRp(n) {
+                    return 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(Number(n) || 0));
+                },
+                priceLabel(p) {
+                    const u = String(p.price_unit || 'pcs').toLowerCase();
+                    const s = parseInt(p.selling_price, 10) || 0;
+                    if (u === 'gram') {
+                        let p500 = s * 500, p1000 = s * 1000;
+                        if (Array.isArray(p.price_tiers)) {
+                            for (const t of p.price_tiers) {
+                                const min = parseFloat(t.min_qty) || 0;
+                                const max = t.max_qty !== '' && t.max_qty !== null && t.max_qty !== undefined ? parseFloat(t.max_qty) : Infinity;
+                                if (500 >= min && 500 <= max) p500 = (parseInt(t.price, 10) || s) * 500;
+                                if (1000 >= min && 1000 <= max) p1000 = (parseInt(t.price, 10) || s) * 1000;
+                            }
+                        }
+                        return `${this.formatRp(p500)} / 500g (${this.formatRp(p1000)} / kg)`;
+                    }
+                    return `${this.formatRp(s)} / ${u}`;
+                },
+                toggle(id) {
+                    this.selectedIds = this.selectedIds.includes(id)
+                        ? this.selectedIds.filter(i => i !== id)
+                        : [...this.selectedIds, id];
+                    this.rebuild();
+                },
+                selectAll(flag) {
+                    this.selectedIds = flag ? this.items.map(p => p.id) : [];
+                    this.rebuild();
+                },
+                rebuild() {
+                    const picked = this.items.filter(p => this.selectedIds.includes(p.id));
+                    if (picked.length === 0) {
+                        this.text = 'Pilih minimal 1 produk untuk dibagikan ke WhatsApp.';
+                        return;
+                    }
+                    const lines = [];
+                    if (this.audience === 'internal') {
+                        lines.push(`*INFO PRODUK BARU & HARGA — ${this.shopName.toUpperCase()}*`);
+                        lines.push('Update daftar produk baru & harga aktif di Kasir:');
+                        lines.push('');
+                        picked.forEach((p, idx) => {
+                            lines.push(`${idx + 1}. *${p.name}* (${p.sku || '-'})`);
+                            lines.push(`   • Kategori: ${p.category || '-'}`);
+                            lines.push(`   • Harga Jual: *${this.priceLabel(p)}*`);
+                            if (this.includeReseller && p.reseller_price) {
+                                lines.push(`   • Harga Reseller: ${this.formatRp(p.reseller_price)} / ${p.price_unit}`);
+                            }
+                            lines.push(`   • Stok: ${p.stock} ${p.price_unit}`);
+                        });
+                    } else {
+                        lines.push(`Assalamu'alaikum Kak 😊`);
+                        lines.push(`*READY PRODUK BARU DI ${this.shopName.toUpperCase()}* ✨`);
+                        lines.push('');
+                        picked.forEach((p, idx) => {
+                            lines.push(`${idx + 1}. *${p.name}*`);
+                            lines.push(`   Harga: *${this.priceLabel(p)}*`);
+                            if (this.includeReseller && p.reseller_price) {
+                                lines.push(`   Khusus Reseller: ${this.formatRp(p.reseller_price)} / ${p.price_unit}`);
+                            }
+                        });
+                        lines.push('');
+                        lines.push('Stok ready & fresh! Minat langsung balas chat ini ya Kak 🙏');
+                        if (this.includeShopLink && this.shopUrl) {
+                            lines.push(`Lihat katalog lengkap: ${this.shopUrl}`);
+                        }
+                    }
+                    this.text = lines.join('\n');
+                },
+                async copyText() {
+                    try {
+                        await navigator.clipboard.writeText(this.text);
+                        this.copied = true;
+                        setTimeout(() => this.copied = false, 2200);
+                    } catch (e) {}
+                }
+             }"
+             x-show="show"
+             style="display:none;"
+             @keydown.escape.window="show = false"
+             class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-white dark:bg-dp-900 rounded-3xl p-6 w-full max-w-2xl border border-slate-200 dark:border-dp-700 shadow-2xl flex flex-col gap-4 max-h-[90vh] overflow-y-auto" @click.away="show = false">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 dark:text-slate-100 text-base">Share WA Produk Baru &amp; Harganya</h3>
+                        <p class="text-xs text-slate-500">Otomatis menarik produk baru/update harga dari daftar log aktif.</p>
+                    </div>
+                    <button type="button" @click="show = false" class="p-2 text-slate-400 hover:text-slate-600 rounded-xl">✕</button>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" @click="audience = 'customer'; rebuild()" :class="audience === 'customer' ? 'bg-emerald-700 text-white' : 'bg-white text-slate-600 border border-slate-200'" class="px-3 py-1.5 rounded-xl text-xs font-extrabold">Broadcast Customer</button>
+                        <button type="button" @click="audience = 'internal'; rebuild()" :class="audience === 'internal' ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 border border-slate-200'" class="px-3 py-1.5 rounded-xl text-xs font-extrabold">Info Tim / Kasir</button>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs font-bold text-slate-700">
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input type="checkbox" x-model="includeReseller" @change="rebuild()" class="rounded border-slate-300 text-emerald-600 h-4 w-4">
+                            <span>Harga Reseller</span>
+                        </label>
+                        <label x-show="audience === 'customer'" class="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input type="checkbox" x-model="includeShopLink" @change="rebuild()" class="rounded border-slate-300 text-emerald-600 h-4 w-4">
+                            <span>Link /shop</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-slate-700">Pilih Produk (<span x-text="selectedIds.length"></span> / <span x-text="items.length"></span>)</span>
+                        <div class="flex gap-1.5">
+                            <button type="button" @click="selectAll(true)" class="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-extrabold">Centang Semua</button>
+                            <button type="button" @click="selectAll(false)" class="px-2.5 py-1 bg-slate-100 text-slate-600 border border-slate-200 rounded-lg text-[11px] font-extrabold">Uncentang Semua</button>
+                        </div>
+                    </div>
+                    <div class="max-h-40 overflow-y-auto border border-slate-200 rounded-2xl divide-y divide-slate-100">
+                        <template x-for="p in items" :key="p.id">
+                            <label class="flex items-center justify-between gap-3 p-2.5 hover:bg-emerald-50/50 cursor-pointer">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <input type="checkbox" :checked="selectedIds.includes(p.id)" @change="toggle(p.id)" class="rounded border-slate-300 text-emerald-600 h-4 w-4 shrink-0">
+                                    <span class="text-xs font-extrabold text-slate-800 truncate" x-text="p.name"></span>
+                                </div>
+                                <span class="text-xs font-black text-emerald-700 shrink-0" x-text="priceLabel(p)"></span>
+                            </label>
+                        </template>
+                    </div>
+                </div>
+
+                <textarea x-model="text" rows="8" class="w-full text-xs border-slate-200 rounded-2xl p-3 bg-emerald-50/40 focus:bg-white focus:border-emerald-500 leading-relaxed"></textarea>
+
+                <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button type="button" @click="show = false" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl">Tutup</button>
+                    <button type="button" @click="copyText()" :disabled="selectedIds.length === 0" class="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold text-xs rounded-xl">
+                        <span x-text="copied ? 'Tersalin!' : 'Salin Teks'"></span>
+                    </button>
+                    <a :href="selectedIds.length > 0 ? ('https://wa.me/?text=' + encodeURIComponent(text)) : '#'"
+                       :target="selectedIds.length > 0 ? '_blank' : '_self'"
+                       rel="noopener noreferrer"
+                       @click="if(selectedIds.length === 0) $event.preventDefault()"
+                       :class="selectedIds.length > 0 ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-300 text-slate-500 cursor-not-allowed'"
+                       class="px-5 py-2 font-extrabold text-xs rounded-xl shadow-md">
+                        Buka &amp; Share ke WhatsApp
+                    </a>
+                </div>
+            </div>
+        </div>
+    @endif
 </x-app-layout>

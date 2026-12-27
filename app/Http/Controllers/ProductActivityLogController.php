@@ -33,6 +33,9 @@ class ProductActivityLogController extends Controller
                 'stats'           => ['total' => 0, 'created' => 0, 'price_updated' => 0, 'renamed' => 0],
                 'actors'          => $actors,
                 'selectedProduct' => $selectedProduct,
+                'shareProducts'   => [],
+                'shopName'        => \App\Models\Setting::get('shop_name', 'Pusat Kurma Cianjur'),
+                'shopUrl'         => url('/shop'),
             ]);
         }
 
@@ -55,17 +58,50 @@ class ProductActivityLogController extends Controller
         ];
 
         $logs = (clone $baseQuery)
+            ->with('product:id,sku,name,category,selling_price,reseller_price,price_unit,stock,is_active,price_tiers')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate(25)
             ->withQueryString();
+
+        // Kumpulkan produk baru / ter-update yang sudah memiliki harga jual (> 0) untuk 1-klik Share WA
+        $shareProducts = (clone $baseQuery)
+            ->whereNotNull('product_id')
+            ->whereIn('action_type', ['created', 'price_updated', 'multiple_updated'])
+            ->with('product:id,sku,name,category,selling_price,reseller_price,price_unit,stock,is_active,price_tiers')
+            ->orderByDesc('created_at')
+            ->limit(60)
+            ->get()
+            ->map(fn ($log) => $log->product)
+            ->filter(fn ($p) => $p && (int) $p->selling_price > 0)
+            ->unique('id')
+            ->values()
+            ->map(fn ($p) => [
+                'id'             => (int) $p->id,
+                'sku'            => (string) ($p->sku ?? ''),
+                'name'           => (string) $p->name,
+                'category'       => (string) ($p->category ?? 'Umum'),
+                'selling_price'  => (int) $p->selling_price,
+                'reseller_price' => $p->reseller_price !== null && (int) $p->reseller_price > 0 ? (int) $p->reseller_price : null,
+                'price_unit'     => (string) ($p->price_unit ?? 'pcs'),
+                'price_tiers'    => is_array($p->price_tiers) ? $p->price_tiers : [],
+                'stock'          => (float) $p->stock,
+                'is_active'      => (bool) $p->is_active,
+            ])
+            ->all();
+
+        $shopName = \App\Models\Setting::get('shop_name', 'Pusat Kurma Cianjur');
+        $shopUrl = url('/shop');
 
         return view('owner.product-activity-log', compact(
             'tableReady',
             'logs',
             'stats',
             'actors',
-            'selectedProduct'
+            'selectedProduct',
+            'shareProducts',
+            'shopName',
+            'shopUrl'
         ));
     }
 
