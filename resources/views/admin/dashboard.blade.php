@@ -2784,6 +2784,20 @@
             return Math.max(0, subtotal - discount + shipping);
         },
 
+        calculateEditWholesaleCost() {
+            return (this.editWholesaleForm.items || []).reduce((sum, item) => {
+                const qty = parseFloat(item.qty) || 0;
+                const cost = parseFloat(item.cost_price) || 0;
+                return sum + Math.round(qty * cost);
+            }, 0);
+        },
+
+        calculateEditWholesaleProfit() {
+            const revenue = this.calculateEditWholesaleGrandTotal();
+            const cost = this.calculateEditWholesaleCost();
+            return revenue - cost;
+        },
+
         submitUpdateWholesale() {
             if (!this.editWholesaleForm.customer_name.trim()) {
                 this.showToast('Nama pelanggan wajib diisi!', 'warning');
@@ -3818,9 +3832,29 @@
             </div>
 
             <!-- 2. HISTORY PANEL: Recent Wholesale Transactions -->
+            @php
+                $activeWholesaleRows = collect($wholesaleTransactions ?? [])->filter(fn ($t) => ($t->payment_status ?? '') !== 'cancelled');
+                $recentWsOmset = (int) $activeWholesaleRows->sum('total_price');
+                $recentWsCost = (int) $activeWholesaleRows->sum('total_cost');
+                $recentWsProfit = $recentWsOmset - $recentWsCost;
+                $recentWsMargin = $recentWsOmset > 0 ? round(($recentWsProfit / $recentWsOmset) * 100, 1) : 0;
+            @endphp
             <div class="admin-card bg-white p-6 rounded-3xl border border-slate-100 shadow-md flex flex-col gap-4 mt-6">
-                <div class="flex justify-between items-center border-b border-slate-100 pb-3">
-                    <span class="text-xs font-black text-emerald-800 uppercase tracking-wider">Riwayat Pembuatan Nota Partai Terakhir</span>
+                <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                        <span class="text-xs font-black text-emerald-800 uppercase tracking-wider block">Riwayat Pembuatan Nota Partai Terakhir</span>
+                        @if($activeWholesaleRows->count() > 0)
+                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold text-slate-500 mt-1">
+                                <span>Omset: <strong class="text-slate-800">Rp {{ number_format($recentWsOmset, 0, ',', '.') }}</strong></span>
+                                <span>Modal: <strong class="text-slate-700">Rp {{ number_format($recentWsCost, 0, ',', '.') }}</strong></span>
+                                <span>Total Laba: <strong class="{{ $recentWsProfit >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">Rp {{ number_format($recentWsProfit, 0, ',', '.') }} ({{ $recentWsMargin }}%)</strong></span>
+                            </div>
+                        @endif
+                    </div>
+                    <a href="{{ route('admin.transactions.index', ['transaction_type' => 'wholesale', 'filter_type' => 'bulanan']) }}"
+                       class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-extrabold transition whitespace-nowrap">
+                        <span>Lihat Semua Nota Wholesale &rarr;</span>
+                    </a>
                 </div>
 
                 <div class="overflow-x-auto w-full max-w-full">
@@ -3831,13 +3865,22 @@
                                 <th class="px-5 py-4">Kode Nota</th>
                                 <th class="px-5 py-4">Pelanggan</th>
                                 <th class="px-5 py-4">Ringkasan Item</th>
-                                <th class="px-5 py-4 text-right">Total</th>
+                                <th class="px-5 py-4 text-right">Total Nota</th>
+                                <th class="px-5 py-4 text-right">Modal (HPP)</th>
+                                <th class="px-5 py-4 text-right">Keuntungan</th>
                                 <th class="px-5 py-4 text-center">Status</th>
                                 <th class="px-5 py-4 text-center">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 font-semibold text-slate-800">
                             @forelse($wholesaleTransactions ?? [] as $wTrx)
+                                @php
+                                    $wIsCancelled = ($wTrx->payment_status ?? '') === 'cancelled';
+                                    $wTotal = (int) ($wTrx->total_price ?? 0);
+                                    $wCost = (int) ($wTrx->total_cost ?? 0);
+                                    $wProfit = $wTotal - $wCost;
+                                    $wMargin = $wTotal > 0 ? round(($wProfit / $wTotal) * 100, 1) : 0;
+                                @endphp
                                 <tr class="hover:bg-slate-50/50 transition duration-150">
                                     <td class="px-5 py-4 text-slate-500 text-xs whitespace-nowrap">
                                         {{ $wTrx->created_at->translatedFormat('d M Y - H:i') }}
@@ -3862,8 +3905,30 @@
                                             @endforeach
                                         </div>
                                     </td>
-                                    <td class="px-5 py-4 text-right text-emerald-700 font-extrabold whitespace-nowrap">
-                                        Rp {{ number_format($wTrx->total_price, 0, ',', '.') }}
+                                    <td class="px-5 py-4 text-right text-slate-800 font-extrabold whitespace-nowrap">
+                                        Rp {{ number_format($wTotal, 0, ',', '.') }}
+                                    </td>
+                                    <td class="px-5 py-4 text-right text-slate-500 font-bold text-xs whitespace-nowrap">
+                                        @if($wIsCancelled)
+                                            <span class="text-slate-400">-</span>
+                                        @else
+                                            Rp {{ number_format($wCost, 0, ',', '.') }}
+                                            @if($wCost === 0 && $wTotal > 0)
+                                                <div class="text-[9px] text-amber-600 font-bold">Modal belum diisi</div>
+                                            @endif
+                                        @endif
+                                    </td>
+                                    <td class="px-5 py-4 text-right whitespace-nowrap">
+                                        @if($wIsCancelled)
+                                            <span class="text-xs text-slate-400">-</span>
+                                        @else
+                                            <div class="font-extrabold {{ $wProfit >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">
+                                                {{ $wProfit < 0 ? '-' : '' }}Rp {{ number_format(abs($wProfit), 0, ',', '.') }}
+                                            </div>
+                                            <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-extrabold {{ $wProfit < 0 ? 'bg-rose-50 text-rose-700' : ($wMargin >= 15 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700') }}">
+                                                Margin {{ $wMargin }}%
+                                            </span>
+                                        @endif
                                     </td>
                                     <td id="wholesale-status-{{ $wTrx->id }}" class="px-5 py-4 text-center whitespace-nowrap">
                                         @if(($wTrx->payment_status ?? '') === 'cancelled')
@@ -3922,7 +3987,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="7" class="px-6 py-12 text-center text-slate-400 font-semibold">
+                                    <td colspan="9" class="px-6 py-12 text-center text-slate-400 font-semibold">
                                         Belum ada riwayat pembuatan nota partai.
                                     </td>
                                 </tr>
@@ -6265,10 +6330,20 @@
                 <!-- Modal Footer (Fixed at Bottom) -->
                 <div class="shrink-0 flex items-center justify-between gap-3 px-6 py-3.5 border-t border-slate-100 bg-slate-50/90"
                      style="flex-shrink: 0;">
-                    <div class="flex items-center gap-3">
+                    <div class="flex flex-wrap items-center gap-4">
                         <div class="text-xs">
                             <span class="text-slate-400 font-bold block text-[10px] uppercase">Total Nota:</span>
-                            <span class="text-emerald-700 font-extrabold text-sm sm:text-base font-mono" x-text="formatRupiah(calculateEditWholesaleGrandTotal())"></span>
+                            <span class="text-slate-800 font-extrabold text-sm sm:text-base font-mono" x-text="formatRupiah(calculateEditWholesaleGrandTotal())"></span>
+                        </div>
+                        <div class="text-xs border-l border-slate-200 pl-3">
+                            <span class="text-slate-400 font-bold block text-[10px] uppercase">Modal (HPP):</span>
+                            <span class="text-slate-600 font-bold text-xs sm:text-sm font-mono" x-text="formatRupiah(calculateEditWholesaleCost())"></span>
+                        </div>
+                        <div class="text-xs border-l border-slate-200 pl-3">
+                            <span class="text-slate-400 font-bold block text-[10px] uppercase">Est. Keuntungan:</span>
+                            <span class="font-extrabold text-sm sm:text-base font-mono"
+                                  :class="calculateEditWholesaleProfit() >= 0 ? 'text-emerald-700' : 'text-rose-600'"
+                                  x-text="formatRupiah(calculateEditWholesaleProfit()) + ' (' + (calculateEditWholesaleGrandTotal() > 0 ? ((calculateEditWholesaleProfit() / calculateEditWholesaleGrandTotal()) * 100).toFixed(1) : '0') + '%)'"></span>
                         </div>
                         <span class="text-[10px] font-bold text-slate-500 bg-slate-200/80 px-2.5 py-0.5 rounded-full hidden sm:inline-block" 
                               x-text="(editWholesaleForm.items ? editWholesaleForm.items.length : 0) + ' baris barang'"></span>

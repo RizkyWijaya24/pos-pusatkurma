@@ -509,6 +509,33 @@ class TransactionController extends Controller
     }
 
     /**
+     * Terapkan filter tipe transaksi (wholesale / retail / online) ke query Transaction.
+     */
+    private function applyTransactionTypeFilter($query, ?string $transactionType): void
+    {
+        if ($transactionType === 'wholesale') {
+            $query->where(function ($q) {
+                $q->where('transaction_type', 'wholesale')
+                  ->orWhere('transaction_code', 'like', 'PRT-%');
+            });
+        } elseif ($transactionType === 'online') {
+            $query->where(function ($q) {
+                $q->where('transaction_type', 'online')
+                  ->orWhere('transaction_code', 'like', 'PK-ORD-%');
+            });
+        } elseif ($transactionType === 'retail') {
+            $query->where(function ($q) {
+                $q->where(function ($q2) {
+                    $q2->whereNull('transaction_type')
+                       ->orWhereNotIn('transaction_type', ['wholesale', 'online']);
+                })
+                ->where('transaction_code', 'not like', 'PRT-%')
+                ->where('transaction_code', 'not like', 'PK-ORD-%');
+            });
+        }
+    }
+
+    /**
      * Display ALL transactions for admin — with edit/delete capabilities.
      */
     public function adminIndex(Request $request)
@@ -518,6 +545,7 @@ class TransactionController extends Controller
         // Optional date filter - default to today
         $date = $request->has('date') ? $request->input('date') : Carbon::today()->toDateString();
         $filterType = $request->input('filter_type', 'harian');
+        $transactionType = $request->input('transaction_type', '');
 
         if (!empty($date)) {
             $carbonDate = Carbon::parse($date);
@@ -539,7 +567,10 @@ class TransactionController extends Controller
             $query->where('branch', $request->branch);
         }
 
-        $transactions = $query->paginate(20);
+        // Optional transaction type filter (wholesale / retail / online)
+        $this->applyTransactionTypeFilter($query, $transactionType);
+
+        $transactions = $query->paginate(20)->withQueryString();
 
         // Fetch paginated expenses with filters
         $expenseQuery = \App\Models\Expense::with('cashier')->latest();
@@ -572,10 +603,17 @@ class TransactionController extends Controller
         $startOfMonth = $targetDate->copy()->startOfMonth();
         $endOfMonth   = $targetDate->copy()->endOfMonth();
 
-        // Apply branch filter to stats if specified
-        $statsQuery = fn() => $request->filled('branch')
-            ? Transaction::where('branch', $request->branch)
-            : Transaction::query();
+        // Apply branch & transaction type filters to stats if specified (exclude cancelled)
+        $statsQuery = function () use ($request, $transactionType) {
+            $q = Transaction::query()->where(function ($s) {
+                $s->whereNull('payment_status')->orWhere('payment_status', '!=', 'cancelled');
+            });
+            if ($request->filled('branch')) {
+                $q->where('branch', $request->branch);
+            }
+            $this->applyTransactionTypeFilter($q, $transactionType);
+            return $q;
+        };
 
         $weeklyStats = $statsQuery()
             ->selectRaw('SUM(total_price) as omset, SUM(total_price - total_cost) as profit')
@@ -667,6 +705,7 @@ class TransactionController extends Controller
         // Optional date filter - default to today
         $date = $request->has('date') ? $request->input('date') : Carbon::today()->toDateString();
         $filterType = $request->input('filter_type', 'harian');
+        $transactionType = $request->input('transaction_type', '');
 
         if (!empty($date)) {
             $carbonDate = Carbon::parse($date);
@@ -688,7 +727,10 @@ class TransactionController extends Controller
             $query->where('branch', $request->branch);
         }
 
-        $transactions = $query->paginate(20);
+        // Optional transaction type filter (wholesale / retail / online)
+        $this->applyTransactionTypeFilter($query, $transactionType);
+
+        $transactions = $query->paginate(20)->withQueryString();
 
         // Fetch paginated expenses with filters
         $expenseQuery = \App\Models\Expense::with('cashier')->latest();
@@ -721,10 +763,17 @@ class TransactionController extends Controller
         $startOfMonth = $targetDate->copy()->startOfMonth();
         $endOfMonth   = $targetDate->copy()->endOfMonth();
 
-        // Apply branch filter to stats if specified
-        $statsQuery = fn() => $request->filled('branch')
-            ? Transaction::where('branch', $request->branch)
-            : Transaction::query();
+        // Apply branch & transaction type filters to stats if specified (exclude cancelled)
+        $statsQuery = function () use ($request, $transactionType) {
+            $q = Transaction::query()->where(function ($s) {
+                $s->whereNull('payment_status')->orWhere('payment_status', '!=', 'cancelled');
+            });
+            if ($request->filled('branch')) {
+                $q->where('branch', $request->branch);
+            }
+            $this->applyTransactionTypeFilter($q, $transactionType);
+            return $q;
+        };
 
         $weeklyStats = $statsQuery()
             ->selectRaw('SUM(total_price) as omset, SUM(total_price - total_cost) as profit')
@@ -1315,24 +1364,33 @@ class TransactionController extends Controller
             $query->where('branch', $request->branch);
         }
 
+        $transactionType = $request->input('transaction_type', '');
+        $this->applyTransactionTypeFilter($query, $transactionType);
+
         $transactions = $query->get();
         $now = Carbon::now();
         $isPdf = $request->query('format') === 'pdf';
 
         $branchSuffix = $request->filled('branch') ? '_' . str_replace(' ', '_', $request->branch) : '';
-        $filename = 'Riwayat_Transaksi' . $branchSuffix . '_' . (!empty($date) ? $date : $now->format('Y-m-d')) . '.xls';
+        $typeSuffix = $transactionType !== '' ? '_' . ucfirst($transactionType) : '';
+        $filename = 'Riwayat_Transaksi' . $typeSuffix . $branchSuffix . '_' . (!empty($date) ? $date : $now->format('Y-m-d')) . '.xls';
 
         // Pre-calculate stats
         $totalTransactions = count($transactions);
         $totalOmset = 0;
+        $totalCost = 0;
         $totalProfit = 0;
         foreach ($transactions as $trx) {
+            if (($trx->payment_status ?? '') === 'cancelled') {
+                continue;
+            }
             $totalOmset += (int)$trx->total_price;
+            $totalCost += (int)$trx->total_cost;
             $totalProfit += (int)($trx->total_price - $trx->total_cost);
         }
         $avgOmset = $totalTransactions > 0 ? (int)round($totalOmset / $totalTransactions) : 0;
 
-        $renderTemplate = function () use ($transactions, $request, $now, $isPdf, $totalTransactions, $totalOmset, $totalProfit, $avgOmset) {
+        $renderTemplate = function () use ($transactions, $request, $now, $isPdf, $totalTransactions, $totalOmset, $totalCost, $totalProfit, $avgOmset, $transactionType) {
             $printDate    = $now->translatedFormat('d F Y - H:i');
             $printedBy    = auth()->user()->name . ' (' . ucfirst(auth()->user()->role) . ')';
             $filterDate   = 'Hari Ini';
@@ -1347,6 +1405,12 @@ class TransactionController extends Controller
                 }
             }
             $filterBranch = $request->filled('branch') ? $request->branch : 'Semua Cabang';
+            $filterTypeLabel = match ($transactionType) {
+                'wholesale' => 'Wholesale (Partai)',
+                'retail'    => 'Retail POS',
+                'online'    => 'Online (/shop)',
+                default     => 'Semua Tipe Transaksi',
+            };
 
             echo '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">';
             echo '<head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">';
@@ -1388,15 +1452,16 @@ class TransactionController extends Controller
             // ---- Metadata Table ----
             echo '<table style="margin-bottom:16px; width:100%;">';
             if (!$isPdf) {
-                echo '<tr><td colspan="9" class="title" style="height:45px;">LAPORAN RIWAYAT TRANSAKSI PENJUALAN</td></tr>';
-                echo '<tr><td colspan="9" class="subtitle" style="height:28px;">' . htmlspecialchars(\App\Models\Setting::shopProfile()['upper_name']) . '</td></tr>';
-                echo '<tr><td colspan="9" class="spacer" style="height:12px;"></td></tr>';
+                echo '<tr><td colspan="10" class="title" style="height:45px;">LAPORAN RIWAYAT TRANSAKSI PENJUALAN</td></tr>';
+                echo '<tr><td colspan="10" class="subtitle" style="height:28px;">' . htmlspecialchars(\App\Models\Setting::shopProfile()['upper_name']) . '</td></tr>';
+                echo '<tr><td colspan="10" class="spacer" style="height:12px;"></td></tr>';
             }
-            echo '<tr><td class="meta-label">Filter Tanggal</td><td colspan="8" class="meta-value">' . htmlspecialchars($filterDate) . '</td></tr>';
-            echo '<tr><td class="meta-label">Filter Cabang</td><td colspan="8" class="meta-value">' . htmlspecialchars($filterBranch) . '</td></tr>';
-            echo '<tr><td class="meta-label">Tanggal Cetak</td><td colspan="8" class="meta-value">' . htmlspecialchars($printDate) . '</td></tr>';
-            echo '<tr><td class="meta-label">Dicetak Oleh</td><td colspan="8" class="meta-value">' . htmlspecialchars($printedBy) . '</td></tr>';
-            echo '<tr><td colspan="9" class="spacer" style="height:12px;"></td></tr>';
+            echo '<tr><td class="meta-label">Filter Tanggal</td><td colspan="9" class="meta-value">' . htmlspecialchars($filterDate) . '</td></tr>';
+            echo '<tr><td class="meta-label">Filter Cabang</td><td colspan="9" class="meta-value">' . htmlspecialchars($filterBranch) . '</td></tr>';
+            echo '<tr><td class="meta-label">Tipe Transaksi</td><td colspan="9" class="meta-value">' . htmlspecialchars($filterTypeLabel) . '</td></tr>';
+            echo '<tr><td class="meta-label">Tanggal Cetak</td><td colspan="9" class="meta-value">' . htmlspecialchars($printDate) . '</td></tr>';
+            echo '<tr><td class="meta-label">Dicetak Oleh</td><td colspan="9" class="meta-value">' . htmlspecialchars($printedBy) . '</td></tr>';
+            echo '<tr><td colspan="10" class="spacer" style="height:12px;"></td></tr>';
             echo '</table>';
 
             // ---- Data Table ----
@@ -1407,21 +1472,27 @@ class TransactionController extends Controller
             echo '<th style="width:150px;">Kode Transaksi</th>';
             echo '<th style="width:140px;">Kasir</th>';
             echo '<th style="width:130px;">Cabang</th>';
-            echo '<th style="width:340px;">Ringkasan Item</th>';
+            echo '<th style="width:300px;">Ringkasan Item</th>';
             echo '<th style="width:120px;">Metode Bayar</th>';
-            echo '<th style="width:200px;">Total Tagihan (Omset)</th>';
-            echo '<th style="width:200px;">Profit Bersih</th>';
+            echo '<th style="width:160px;">Total Tagihan (Omset)</th>';
+            echo '<th style="width:150px;">Modal (HPP)</th>';
+            echo '<th style="width:160px;">Profit Bersih</th>';
             echo '</tr></thead><tbody>';
 
             $totalOmsetCalculated  = 0;
+            $totalCostCalculated   = 0;
             $totalProfitCalculated = 0;
             $idx = 1;
 
             foreach ($transactions as $trx) {
                 $omset  = (int)$trx->total_price;
-                $profit = (int)($trx->total_price - $trx->total_cost);
-                $totalOmsetCalculated  += $omset;
-                $totalProfitCalculated += $profit;
+                $cost   = (int)$trx->total_cost;
+                $profit = $omset - $cost;
+                if (($trx->payment_status ?? '') !== 'cancelled') {
+                    $totalOmsetCalculated  += $omset;
+                    $totalCostCalculated   += $cost;
+                    $totalProfitCalculated += $profit;
+                }
                 $rowBg = $idx % 2 === 0 ? ' style="background-color:#f9fafb;"' : '';
 
                 echo '<tr' . $rowBg . '>';
@@ -1433,25 +1504,29 @@ class TransactionController extends Controller
                 echo '<td class="text">' . htmlspecialchars($trx->items_summary) . '</td>';
                 echo '<td class="center">' . htmlspecialchars($trx->payment_method) . '</td>';
                 echo '<td class="currency">' . $this->rupiah($omset) . '</td>';
+                echo '<td class="currency" style="color:#475569;">' . $this->rupiah($cost) . '</td>';
                 echo '<td class="currency">' . $this->rupiah($profit) . '</td>';
                 echo '</tr>';
             }
 
             $count     = count($transactions);
             $avgOmsetCalculated  = $count > 0 ? (int)round($totalOmsetCalculated / $count) : 0;
+            $avgCostCalculated   = $count > 0 ? (int)round($totalCostCalculated / $count) : 0;
             $avgProfitCalculated = $count > 0 ? (int)round($totalProfitCalculated / $count) : 0;
 
-            echo '<tr><td colspan="9" class="spacer" style="height:8px;"></td></tr>';
+            echo '<tr><td colspan="10" class="spacer" style="height:8px;"></td></tr>';
 
             echo '<tr class="total-row">';
             echo '<td colspan="7" class="center bold" style="font-size:11pt;">GRAND TOTAL (' . $count . ' Transaksi)</td>';
             echo '<td class="currency" style="font-size:11pt;">' . $this->rupiah($totalOmsetCalculated) . '</td>';
+            echo '<td class="currency" style="font-size:11pt;color:#334155;">' . $this->rupiah($totalCostCalculated) . '</td>';
             echo '<td class="currency" style="font-size:11pt;">' . $this->rupiah($totalProfitCalculated) . '</td>';
             echo '</tr>';
 
             echo '<tr class="avg-row">';
             echo '<td colspan="7" class="center bold">RATA-RATA PER TRANSAKSI</td>';
             echo '<td class="currency">' . $this->rupiah($avgOmsetCalculated) . '</td>';
+            echo '<td class="currency" style="color:#475569;">' . $this->rupiah($avgCostCalculated) . '</td>';
             echo '<td class="currency">' . $this->rupiah($avgProfitCalculated) . '</td>';
             echo '</tr>';
 

@@ -30,6 +30,15 @@
                         @endforeach
                     </select>
 
+                    <!-- Dropdown Filter Tipe Transaksi -->
+                    <select name="transaction_type"
+                            class="text-sm border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 shadow-inner px-3.5 py-2.5 bg-slate-50 text-slate-700 font-medium">
+                        <option value="">Semua Tipe</option>
+                        <option value="wholesale" {{ request('transaction_type') === 'wholesale' ? 'selected' : '' }}>Wholesale (Partai)</option>
+                        <option value="retail" {{ request('transaction_type') === 'retail' ? 'selected' : '' }}>Retail POS</option>
+                        <option value="online" {{ request('transaction_type') === 'online' ? 'selected' : '' }}>Online (/shop)</option>
+                    </select>
+
                     <!-- Dropdown Filter Periode -->
                     <select name="filter_type" 
                             class="text-sm border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 shadow-inner px-3.5 py-2.5 bg-slate-50 text-slate-700 font-medium">
@@ -42,14 +51,14 @@
                         <input type="date" name="date" value="{{ request()->has('date') ? request('date') : \Carbon\Carbon::today()->toDateString() }}"
                             class="text-sm border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-emerald-500 shadow-inner px-3 py-2">
                         <button type="submit" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow transition duration-150 py-2.5">Filter</button>
-                        @if(request()->has('date') || request('branch') || request('filter_type'))
+                        @if(request()->has('date') || request('branch') || request('filter_type') || request('transaction_type'))
                             <a href="{{ route('owner.transactions.index') }}" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold rounded-xl transition duration-150 py-2.5">Reset</a>
                         @endif
                     </div>
                 </form>
 
                 <!-- Button Ekspor Excel -->
-                <a href="{{ route('owner.transactions.export', ['date' => request('date'), 'branch' => request('branch'), 'filter_type' => request('filter_type')]) }}" 
+                <a href="{{ route('owner.transactions.export', ['date' => request('date'), 'branch' => request('branch'), 'filter_type' => request('filter_type'), 'transaction_type' => request('transaction_type')]) }}" 
                    class="px-4 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-800 hover:text-white text-xs font-bold rounded-xl shadow-sm transition duration-150 flex items-center gap-1.5 py-2.5">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m6.75 12l-3-3m0 0l-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
@@ -58,7 +67,7 @@
                 </a>
 
                 <!-- Button Ekspor PDF -->
-                <a href="{{ route('owner.transactions.export', ['date' => request('date'), 'branch' => request('branch'), 'filter_type' => request('filter_type'), 'format' => 'pdf']) }}" 
+                <a href="{{ route('owner.transactions.export', ['date' => request('date'), 'branch' => request('branch'), 'filter_type' => request('filter_type'), 'transaction_type' => request('transaction_type'), 'format' => 'pdf']) }}" 
                    class="px-4 py-2 bg-rose-50 border border-rose-200 text-rose-800 hover:bg-rose-800 hover:text-white text-xs font-bold rounded-xl shadow-sm transition duration-150 flex items-center gap-1.5 py-2.5">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m6.75 12l-3-3m0 0l-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
@@ -270,6 +279,7 @@
                                 <th class="px-5 py-4">Metode</th>
                                 <th class="px-5 py-4 text-center">Status</th>
                                 <th class="px-5 py-4 text-right">Total Tagihan</th>
+                                <th class="px-5 py-4 text-right">Modal &amp; Laba</th>
                                 <th class="px-5 py-4 text-center">Aksi</th>
                             </tr>
                         </thead>
@@ -280,7 +290,12 @@
                                         {{ $trx->created_at->translatedFormat('d M Y - H:i') }}
                                     </td>
                                     <td class="px-5 py-4 text-emerald-700 font-mono text-xs">
-                                        {{ $trx->transaction_code }}
+                                        <div>{{ $trx->transaction_code }}</div>
+                                        @if($trx->transaction_type === 'wholesale')
+                                            <span class="inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-indigo-50 text-indigo-700 border border-indigo-200 font-sans">Partai</span>
+                                        @elseif($trx->transaction_type === 'online' || str_starts_with((string) $trx->transaction_code, 'TRX-ONL-'))
+                                            <span class="inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-sky-50 text-sky-700 border border-sky-200 font-sans">Online</span>
+                                        @endif
                                     </td>
                                     <td class="px-5 py-4 text-xs">
                                         <span class="inline-flex items-center gap-1.5">
@@ -352,6 +367,29 @@
                                             <div class="text-[10px] font-bold text-amber-700">
                                                 Sisa: Rp {{ number_format((int) round($trx->remaining_amount), 0, ',', '.') }}
                                             </div>
+                                        @endif
+                                    </td>
+                                    @php
+                                        $trxCancelled = ($trx->payment_status ?? 'paid') === 'cancelled';
+                                        $trxTotal = (int) ($trx->total_price ?? 0);
+                                        $trxCost = (int) ($trx->total_cost ?? 0);
+                                        $trxProfit = $trxTotal - $trxCost;
+                                        $trxMargin = $trxTotal > 0 ? round(($trxProfit / $trxTotal) * 100, 1) : 0;
+                                    @endphp
+                                    <td class="px-5 py-4 text-right whitespace-nowrap">
+                                        @if($trxCancelled)
+                                            <span class="text-xs text-slate-400">-</span>
+                                        @else
+                                            <div class="font-extrabold text-xs {{ $trxProfit >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">
+                                                {{ $trxProfit < 0 ? '-' : '+' }}Rp {{ number_format(abs($trxProfit), 0, ',', '.') }}
+                                                <span class="text-[10px] px-1.5 py-0.5 rounded ml-0.5 {{ $trxProfit < 0 ? 'bg-rose-50 text-rose-700' : ($trxMargin >= 15 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700') }}">{{ $trxMargin }}%</span>
+                                            </div>
+                                            <div class="text-[10px] font-semibold text-slate-400 mt-0.5">
+                                                Modal: Rp {{ number_format($trxCost, 0, ',', '.') }}
+                                            </div>
+                                            @if($trxCost === 0 && $trxTotal > 0)
+                                                <div class="text-[9px] font-bold text-amber-600">Modal belum diisi</div>
+                                            @endif
                                         @endif
                                     </td>
                                     <td class="px-5 py-4 text-center">
@@ -441,7 +479,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="9" class="px-6 py-12 text-center text-slate-400 font-semibold">
+                                    <td colspan="10" class="px-6 py-12 text-center text-slate-400 font-semibold">
                                         Belum ada catatan riwayat transaksi.
                                     </td>
                                 </tr>
