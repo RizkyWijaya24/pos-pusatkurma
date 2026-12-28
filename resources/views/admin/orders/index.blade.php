@@ -29,11 +29,65 @@
     <div x-data="{
         showDeleteModal: false,
         showStatusModal: false,
+        showReceiptModal: false,
+        receiptOrderId: null,
+        receiptOrderCode: '',
+        receiptOpts: {
+            show_shop_name: true,
+            show_shop_address: true,
+            show_shop_phone: true,
+            show_prices: true,
+            show_customer_phone: true,
+            sender_name: '',
+            sender_phone: ''
+        },
         selectedOrderId: null,
         selectedOrderCode: '',
         newStatus: '',
         selectedLocationId: '{{ $locations->first()?->id ?? '' }}',
         loading: false,
+
+        openReceiptModal(id, code) {
+            this.receiptOrderId = id;
+            this.receiptOrderCode = code;
+            this.showReceiptModal = true;
+        },
+        applyReceiptPreset(mode) {
+            if (mode === 'reseller') {
+                this.receiptOpts.show_shop_name = false;
+                this.receiptOpts.show_shop_address = false;
+                this.receiptOpts.show_shop_phone = false;
+                this.receiptOpts.show_prices = false;
+                this.receiptOpts.show_customer_phone = true;
+            } else {
+                this.receiptOpts.show_shop_name = true;
+                this.receiptOpts.show_shop_address = true;
+                this.receiptOpts.show_shop_phone = true;
+                this.receiptOpts.show_prices = true;
+                this.receiptOpts.show_customer_phone = true;
+                this.receiptOpts.sender_name = '';
+                this.receiptOpts.sender_phone = '';
+            }
+        },
+        printCustomReceipt() {
+            if (!this.receiptOrderId) return;
+            const params = new URLSearchParams({
+                show_shop_name: this.receiptOpts.show_shop_name ? '1' : '0',
+                show_shop_address: this.receiptOpts.show_shop_address ? '1' : '0',
+                show_shop_phone: this.receiptOpts.show_shop_phone ? '1' : '0',
+                show_prices: this.receiptOpts.show_prices ? '1' : '0',
+                show_customer_phone: this.receiptOpts.show_customer_phone ? '1' : '0'
+            });
+            if (this.receiptOpts.sender_name.trim() !== '') {
+                params.set('sender_name', this.receiptOpts.sender_name.trim());
+            }
+            if (this.receiptOpts.sender_phone.trim() !== '') {
+                params.set('sender_phone', this.receiptOpts.sender_phone.trim());
+            }
+            const url = '/admin/orders/' + this.receiptOrderId + '/receipt-pdf?' + params.toString();
+            window.open(url, '_blank', 'noopener');
+            this.showReceiptModal = false;
+        },
 
         openDelete(id, code) {
             this.selectedOrderId = id;
@@ -204,14 +258,15 @@
                                                     <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                                                 </svg>
                                             </a>
-                                            {{-- Cetak Resi PDF A4 --}}
-                                            <a href="{{ route('admin.orders.receipt-pdf', $order) }}"
-                                               target="_blank"
-                                               class="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg transition" title="Cetak Resi PDF (A4)">
+                                            {{-- Cetak Resi PDF A4 (Custom / Mode Reseller) --}}
+                                            <button type="button"
+                                                    @click="openReceiptModal({{ $order->id }}, '{{ $order->order_code }}')"
+                                                    class="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg transition"
+                                                    title="Cetak Resi / Nota Custom (A4)">
                                                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                                                     <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5zm-3 0h.008v.008H15V10.5z" />
                                                 </svg>
-                                            </a>
+                                            </button>
                                             {{-- Tandai Lunas (jika pending) --}}
                                             @if($order->payment_status === 'pending')
                                                 <button @click="openStatus({{ $order->id }}, '{{ $order->order_code }}', 'paid')"
@@ -313,6 +368,9 @@
                 </div>
             </div>
         </div>
+
+        {{-- ── Modal: Custom Cetak Resi / Mode Reseller ── --}}
+        @include('admin.orders.partials.receipt_modal')
 
     </div>
 </x-app-layout>

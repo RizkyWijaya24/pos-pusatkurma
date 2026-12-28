@@ -1125,6 +1125,9 @@
                 <a href="{{ route('shop.hampers') }}" class="{{ request()->routeIs('shop.hampers') ? 'active' : '' }}">
                     <i class="fa-solid fa-gift me-1"></i> Hampers
                 </a>
+                <a href="{{ route('shop.pricelist') }}" class="{{ request()->routeIs('shop.pricelist*') ? 'active' : '' }}">
+                    <i class="fa-solid fa-tags me-1"></i> Pricelist
+                </a>
                 <a href="{{ route('shop.track') }}" class="{{ request()->routeIs('shop.track') ? 'active' : '' }}">
                     <i class="fa-solid fa-search-location me-1"></i> Lacak Pesanan
                 </a>
@@ -1258,6 +1261,7 @@
                 <ul>
                     <li><a href="{{ route('shop.index', ['category' => 'Kurma']) }}">Kurma Pilihan</a></li>
                     <li><a href="{{ route('shop.hampers') }}">Paket Hampers</a></li>
+                    <li><a href="{{ route('shop.pricelist') }}">Daftar Harga (Pricelist)</a></li>
                     <li><a href="{{ route('shop.track') }}">Lacak Pesanan</a></li>
                     <li><a href="{{ route('shop.index') }}">Lihat Semua</a></li>
                 </ul>

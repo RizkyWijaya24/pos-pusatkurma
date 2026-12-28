@@ -45,6 +45,12 @@ Route::middleware('shop.enabled')->prefix('shop')->name('shop.')->group(function
     // ── Hampers Builder ─────────────────────────────────────────
     Route::get('/hampers', [CatalogController::class, 'hampers'])->name('hampers');
 
+    // ── Daftar Harga (Pricelist) Publik ─────────────────────────
+    Route::get('/pricelist', [\App\Http\Controllers\PricelistController::class, 'shopIndex'])->name('pricelist');
+    Route::get('/pricelist/pdf', [\App\Http\Controllers\PricelistController::class, 'shopPdf'])
+        ->middleware('throttle:15,1')
+        ->name('pricelist.pdf');
+
     // Halaman Informasi Statis (syarat legal toko online)
     Route::view('/terms',   'shop.terms')->name('terms');
     Route::view('/privacy', 'shop.privacy')->name('privacy');

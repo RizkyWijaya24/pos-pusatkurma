@@ -273,6 +273,12 @@ Route::middleware('auth')->group(function () {
         Route::delete('/templates/{template}', [\App\Http\Controllers\BudgetPlannerController::class, 'destroyTemplate'])->name('templates.destroy');
     });
 
+    // ── Generator Daftar Harga / Pricelist (Admin, Kasir, Owner) ──
+    Route::middleware('role:admin,kasir,owner')->prefix('pricelist')->name('pricelist.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\PricelistController::class, 'adminIndex'])->name('index');
+        Route::post('/pdf', [\App\Http\Controllers\PricelistController::class, 'adminPdf'])->name('pdf');
+    });
+
     Route::post('/leave-impersonate', [\App\Http\Controllers\CashierController::class, 'leaveImpersonate'])->name('admin.impersonate.leave');
 });
 

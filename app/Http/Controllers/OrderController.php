@@ -432,13 +432,24 @@ class OrderController extends Controller
 
     /**
      * Cetak Resi Pesanan Online PDF ukuran A4 (alamat + daftar pesanan).
+     * Mendukung opsi custom / mode reseller (sembunyikan info toko, harga, no HP penerima, atau ganti pengirim).
      */
-    public function receiptPdf(Order $order)
+    public function receiptPdf(Request $request, Order $order)
     {
         $order->load(['orderItems.product']);
         $profile = \App\Models\Setting::shopProfile();
 
-        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.orders.receipt_pdf', compact('order', 'profile'))
+        $options = [
+            'show_shop_name'      => $request->has('show_shop_name') ? $request->boolean('show_shop_name') : true,
+            'show_shop_address'   => $request->has('show_shop_address') ? $request->boolean('show_shop_address') : true,
+            'show_shop_phone'     => $request->has('show_shop_phone') ? $request->boolean('show_shop_phone') : true,
+            'show_prices'         => $request->has('show_prices') ? $request->boolean('show_prices') : true,
+            'show_customer_phone' => $request->has('show_customer_phone') ? $request->boolean('show_customer_phone') : true,
+            'sender_name'         => mb_substr(trim((string) $request->query('sender_name', '')), 0, 120),
+            'sender_phone'        => mb_substr(trim((string) $request->query('sender_phone', '')), 0, 40),
+        ];
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.orders.receipt_pdf', compact('order', 'profile', 'options'))
             ->setPaper('a4', 'portrait');
 
         return $pdf->stream('Resi-' . $order->order_code . '.pdf');

@@ -16,14 +16,14 @@
                 </div>
             </div>
             <div class="flex items-center gap-2">
-                <a href="{{ route('admin.orders.receipt-pdf', $order) }}"
-                   target="_blank"
-                   class="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition shadow-sm">
+                <button type="button"
+                        @click="$dispatch('open-receipt-modal')"
+                        class="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition shadow-sm">
                     <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5zm-3 0h.008v.008H15V10.5z" />
                     </svg>
                     Cetak Resi PDF (A4)
-                </a>
+                </button>
                 @if($order->payment_status === 'paid')
                     <span class="px-3 py-1.5 bg-emerald-100 text-emerald-800 rounded-full text-xs font-bold"> LUNAS</span>
                 @elseif($order->payment_status === 'pending')
@@ -37,6 +37,18 @@
 
     <div x-data="{
         showStatusModal: false,
+        showReceiptModal: false,
+        receiptOrderId: {{ $order->id }},
+        receiptOrderCode: '{{ $order->order_code }}',
+        receiptOpts: {
+            show_shop_name: true,
+            show_shop_address: true,
+            show_shop_phone: true,
+            show_prices: true,
+            show_customer_phone: true,
+            sender_name: '',
+            sender_phone: ''
+        },
         newStatus: '',
         selectedLocationId: '{{ $locations->first()?->id ?? '' }}',
         loading: false,
@@ -53,6 +65,44 @@
             'original_price' => (int) $it->price,
             'catalog_price' => $it->product ? (int) $it->product->getPriceForQuantity((float) $it->qty) : (int) $it->price,
         ])->values()) }},
+        openReceiptModal() {
+            this.showReceiptModal = true;
+        },
+        applyReceiptPreset(mode) {
+            if (mode === 'reseller') {
+                this.receiptOpts.show_shop_name = false;
+                this.receiptOpts.show_shop_address = false;
+                this.receiptOpts.show_shop_phone = false;
+                this.receiptOpts.show_prices = false;
+                this.receiptOpts.show_customer_phone = true;
+            } else {
+                this.receiptOpts.show_shop_name = true;
+                this.receiptOpts.show_shop_address = true;
+                this.receiptOpts.show_shop_phone = true;
+                this.receiptOpts.show_prices = true;
+                this.receiptOpts.show_customer_phone = true;
+                this.receiptOpts.sender_name = '';
+                this.receiptOpts.sender_phone = '';
+            }
+        },
+        printCustomReceipt() {
+            const params = new URLSearchParams({
+                show_shop_name: this.receiptOpts.show_shop_name ? '1' : '0',
+                show_shop_address: this.receiptOpts.show_shop_address ? '1' : '0',
+                show_shop_phone: this.receiptOpts.show_shop_phone ? '1' : '0',
+                show_prices: this.receiptOpts.show_prices ? '1' : '0',
+                show_customer_phone: this.receiptOpts.show_customer_phone ? '1' : '0'
+            });
+            if (this.receiptOpts.sender_name.trim() !== '') {
+                params.set('sender_name', this.receiptOpts.sender_name.trim());
+            }
+            if (this.receiptOpts.sender_phone.trim() !== '') {
+                params.set('sender_phone', this.receiptOpts.sender_phone.trim());
+            }
+            const url = '/admin/orders/' + this.receiptOrderId + '/receipt-pdf?' + params.toString();
+            window.open(url, '_blank', 'noopener');
+            this.showReceiptModal = false;
+        },
         formatRp(num) {
             return 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(num || 0));
         },
@@ -129,7 +179,7 @@
             }).catch(() => { this.checkingPayment = false; });
             @endif
         }
-    }" x-init="autoCheckPayment()" class="flex flex-col gap-6 max-w-4xl mx-auto">
+    }" x-init="autoCheckPayment()" @open-receipt-modal.window="openReceiptModal()" class="flex flex-col gap-6 max-w-4xl mx-auto">
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
@@ -514,6 +564,8 @@
                 </div>
             </div>
         </div>
+        {{-- ── Modal: Custom Cetak Resi / Mode Reseller ── --}}
+        @include('admin.orders.partials.receipt_modal')
     </div>
 
     <script>

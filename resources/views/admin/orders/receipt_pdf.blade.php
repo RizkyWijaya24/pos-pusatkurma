@@ -116,19 +116,46 @@
         }
     </style>
 </head>
+@php
+    $opts = array_merge([
+        'show_shop_name'      => true,
+        'show_shop_address'   => true,
+        'show_shop_phone'     => true,
+        'show_prices'         => true,
+        'show_customer_phone' => true,
+        'sender_name'         => '',
+        'sender_phone'        => '',
+    ], is_array($options ?? null) ? $options : []);
+
+    $hasCustomSender = $opts['sender_name'] !== '' || $opts['sender_phone'] !== '';
+@endphp
 <body>
     <div class="header-box">
         <table class="header-table">
             <tr>
-                <td>
-                    <p class="shop-title">{{ $profile['name'] }}</p>
-                    <p class="shop-sub">{{ $profile['address'] }}</p>
-                    @if(!empty($profile['contact_line']))
+                <td style="vertical-align: top;">
+                    @if($hasCustomSender)
+                        <p class="shop-sub" style="font-size: 7.5pt; font-weight: bold; color: #065f46; text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 2px 0;">Pengirim</p>
+                        @if($opts['sender_name'] !== '')
+                            <p class="shop-title">{{ $opts['sender_name'] }}</p>
+                        @endif
+                        @if($opts['sender_phone'] !== '')
+                            <p class="shop-sub">{{ $opts['sender_phone'] }}</p>
+                        @endif
+                    @endif
+
+                    @if($opts['show_shop_name'])
+                        <p class="shop-title">{{ $profile['name'] }}</p>
+                    @endif
+                    @if($opts['show_shop_address'] && !empty($profile['address']))
+                        <p class="shop-sub">{{ $profile['address'] }}</p>
+                    @endif
+                    @if($opts['show_shop_phone'] && !empty($profile['contact_line']))
                         <p class="shop-sub">{{ $profile['contact_line'] }}</p>
                     @endif
                 </td>
                 <td class="resi-label">
-                    <span class="resi-tag">RESI PESANAN ONLINE</span>
+                    <span class="resi-tag">{{ $opts['show_prices'] ? 'RESI PESANAN ONLINE' : 'RESI PENGIRIMAN' }}</span>
                     <div class="resi-code">{{ $order->order_code }}</div>
                     <div class="resi-date">{{ $order->created_at->format('d M Y, H:i') }} WIB</div>
                 </td>
@@ -141,7 +168,9 @@
             <td class="info-box">
                 <p class="info-title">Penerima &amp; Alamat Pengiriman</p>
                 <p class="info-name">{{ $order->customer_name }}</p>
-                <p class="info-text"><strong>WhatsApp / HP:</strong> {{ $order->customer_phone }}</p>
+                @if($opts['show_customer_phone'])
+                    <p class="info-text"><strong>WhatsApp / HP:</strong> {{ $order->customer_phone }}</p>
+                @endif
                 <p class="info-text"><strong>Alamat:</strong> {{ $order->shipping_address ?: '-' }}</p>
                 @if($order->destination_city_name)
                     <p class="info-text"><strong>Tujuan / Cabang:</strong> {{ $order->destination_city_name }}</p>
@@ -160,9 +189,11 @@
             <tr>
                 <th class="center" style="width: 34px;">No</th>
                 <th>Nama Produk</th>
-                <th class="center" style="width: 85px;">Jumlah</th>
-                <th class="num" style="width: 110px;">Harga Satuan</th>
-                <th class="num" style="width: 120px;">Subtotal</th>
+                <th class="center" style="width: 95px;">Jumlah</th>
+                @if($opts['show_prices'])
+                    <th class="num" style="width: 110px;">Harga Satuan</th>
+                    <th class="num" style="width: 120px;">Subtotal</th>
+                @endif
             </tr>
         </thead>
         <tbody>
@@ -182,38 +213,42 @@
                         @endif
                     </td>
                     <td class="center">{{ $qtyText }}</td>
-                    <td class="num">Rp {{ number_format($item->price, 0, ',', '.') }}</td>
-                    <td class="num">Rp {{ number_format($item->subtotal, 0, ',', '.') }}</td>
+                    @if($opts['show_prices'])
+                        <td class="num">Rp {{ number_format($item->price, 0, ',', '.') }}</td>
+                        <td class="num">Rp {{ number_format($item->subtotal, 0, ',', '.') }}</td>
+                    @endif
                 </tr>
             @endforeach
         </tbody>
     </table>
 
-    <table class="summary-table">
-        <tr>
-            <td>Subtotal Barang</td>
-            <td class="val">Rp {{ number_format($order->subtotal_amount, 0, ',', '.') }}</td>
-        </tr>
-        <tr>
-            <td>Ongkos Kirim</td>
-            <td class="val">
-                {{ $order->shipping_cost > 0 ? 'Rp ' . number_format($order->shipping_cost, 0, ',', '.') : 'Konfirmasi Admin' }}
-            </td>
-        </tr>
-        @php
-            $pdfDiscount = (int) ($order->coupon_discount ?? 0) + (int) ($order->referral_discount ?? 0);
-        @endphp
-        @if($pdfDiscount > 0)
+    @if($opts['show_prices'])
+        <table class="summary-table">
             <tr>
-                <td>Diskon</td>
-                <td class="val" style="color: #be123c;">- Rp {{ number_format($pdfDiscount, 0, ',', '.') }}</td>
+                <td>Subtotal Barang</td>
+                <td class="val">Rp {{ number_format($order->subtotal_amount, 0, ',', '.') }}</td>
             </tr>
-        @endif
-        <tr class="grand">
-            <td>Total</td>
-            <td class="val">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</td>
-        </tr>
-    </table>
+            <tr>
+                <td>Ongkos Kirim</td>
+                <td class="val">
+                    {{ $order->shipping_cost > 0 ? 'Rp ' . number_format($order->shipping_cost, 0, ',', '.') : 'Konfirmasi Admin' }}
+                </td>
+            </tr>
+            @php
+                $pdfDiscount = (int) ($order->coupon_discount ?? 0) + (int) ($order->referral_discount ?? 0);
+            @endphp
+            @if($pdfDiscount > 0)
+                <tr>
+                    <td>Diskon</td>
+                    <td class="val" style="color: #be123c;">- Rp {{ number_format($pdfDiscount, 0, ',', '.') }}</td>
+                </tr>
+            @endif
+            <tr class="grand">
+                <td>Total</td>
+                <td class="val">Rp {{ number_format($order->total_amount, 0, ',', '.') }}</td>
+            </tr>
+        </table>
+    @endif
 
     @if(!empty($order->shipping_notes))
         <div class="notes-box">
@@ -222,7 +257,13 @@
     @endif
 
     <div class="footer-note">
-        Dicetak oleh Admin {{ $profile['name'] }} pada {{ now()->format('d/m/Y H:i') }} WIB.
+        @if($opts['sender_name'] !== '')
+            Pengirim: {{ $opts['sender_name'] }} &mdash; Dicetak pada {{ now()->format('d/m/Y H:i') }} WIB.
+        @elseif($opts['show_shop_name'])
+            Dicetak oleh Admin {{ $profile['name'] }} pada {{ now()->format('d/m/Y H:i') }} WIB.
+        @else
+            Dicetak pada {{ now()->format('d/m/Y H:i') }} WIB.
+        @endif
     </div>
 </body>
 </html>
