@@ -352,6 +352,139 @@ class OrderController extends Controller
     }
 
     /**
+     * GET /admin/orders/{order}/edit
+     * Form edit pesanan online (data penerima, alamat, ongkir, diskon, status bayar, & item produk).
+     */
+    public function edit(Order $order)
+    {
+        $order->load('orderItems.product');
+
+        $existingProductIds = $order->orderItems->pluck('product_id')->filter()->unique()->values()->all();
+        $products = \App\Models\Product::query()
+            ->where('is_active', true)
+            ->when(!empty($existingProductIds), fn ($q) => $q->orWhereIn('id', $existingProductIds))
+            ->orderBy('name')
+            ->get(['id', 'sku', 'name', 'selling_price', 'price_unit', 'price_tiers']);
+
+        $locations = StockLocation::active()->orderBy('name')->get(['id', 'name', 'type']);
+
+        $activeLocationId = app(StockService::class)->getActiveOrderDeductionLocationId($order);
+        $defaultLocationId = $order->payment_status === 'paid'
+            ? $activeLocationId
+            : $locations->first()?->id;
+
+        return view('admin.orders.edit', compact('order', 'products', 'locations', 'defaultLocationId', 'activeLocationId'));
+    }
+
+    /**
+     * PUT /admin/orders/{order}
+     * Simpan perubahan pesanan online beserta penyesuaian stok & sinkronisasi omset Transaction.
+     */
+    public function update(Request $request, Order $order)
+    {
+        $validated = $request->validate([
+            'customer_name' => 'required|string|min:2|max:120',
+            'customer_phone' => 'required|string|min:8|max:25',
+            'shipping_address' => 'required|string|min:5|max:500',
+            'destination_city_name' => 'nullable|string|max:100',
+            'shipping_cost' => 'nullable|integer|min:0|max:10000000',
+            'discount' => 'nullable|integer|min:0|max:100000000',
+            'shipping_notes' => 'nullable|string|max:500',
+            'payment_status' => 'required|in:pending,paid,failed',
+            'stock_location_id' => 'nullable|integer|exists:stock_locations,id',
+            'items' => 'required|array|min:1|max:50',
+            'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.qty' => 'required|numeric|min:1|max:100000',
+            'items.*.unit_price' => 'nullable|integer|min:0|max:1000000000',
+        ]);
+
+        $productIds = collect($validated['items'])->pluck('product_id')->unique()->values()->all();
+        $products = \App\Models\Product::whereIn('id', $productIds)->get()->keyBy('id');
+
+        $updatedOrder = \Illuminate\Support\Facades\DB::transaction(function () use ($order, $validated, $products) {
+            $locked = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
+
+            $subtotal = 0;
+            $orderItemsData = [];
+
+            foreach ($validated['items'] as $row) {
+                $product = $products->get((int) $row['product_id']);
+                if (!$product) {
+                    continue;
+                }
+                $qty = (float) $row['qty'];
+                $hasCustomPrice = array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '';
+                $unitPrice = $hasCustomPrice ? (int) $row['unit_price'] : (int) $product->getPriceForQuantity($qty);
+                $lineTotal = (int) round($unitPrice * $qty);
+                $subtotal += $lineTotal;
+
+                $orderItemsData[] = [
+                    'product_id' => $product->id,
+                    'qty' => $qty,
+                    'price' => $unitPrice,
+                    'subtotal' => $lineTotal,
+                ];
+            }
+
+            if (empty($orderItemsData)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'items' => 'Minimal harus ada 1 produk yang valid di dalam pesanan.',
+                ]);
+            }
+
+            $shippingCost = (int) ($validated['shipping_cost'] ?? 0);
+            $paymentFee = (int) ($locked->payment_fee ?? 0);
+            $discount = min($subtotal + $shippingCost + $paymentFee, max(0, (int) ($validated['discount'] ?? 0)));
+            $paymentStatus = $validated['payment_status'];
+
+            if ($paymentStatus === 'paid') {
+                $newStatus = in_array($locked->status, ['paid', 'processing', 'shipped', 'completed'], true)
+                    ? $locked->status
+                    : 'paid';
+            } elseif ($paymentStatus === 'pending') {
+                $newStatus = 'pending';
+            } else {
+                $newStatus = 'cancelled';
+            }
+
+            $locked->update([
+                'customer_name' => trim($validated['customer_name']),
+                'customer_phone' => trim($validated['customer_phone']),
+                'shipping_address' => trim($validated['shipping_address']),
+                'shipping_notes' => trim((string) ($validated['shipping_notes'] ?? '')),
+                'destination_city_name' => trim((string) ($validated['destination_city_name'] ?? '')) ?: null,
+                'shipping_cost' => $shippingCost,
+                'subtotal_amount' => $subtotal,
+                'coupon_code' => $discount > 0 ? ($locked->coupon_code ?: 'ADMIN-DISC') : null,
+                'coupon_discount' => $discount,
+                'referral_discount' => 0,
+                'total_amount' => max(0, $subtotal + $shippingCost + $paymentFee - $discount),
+                'payment_status' => $paymentStatus,
+                'status' => $newStatus,
+            ]);
+
+            $locked->orderItems()->delete();
+            foreach ($orderItemsData as $itemData) {
+                $locked->orderItems()->create($itemData);
+            }
+
+            $locationId = !empty($validated['stock_location_id']) ? (int) $validated['stock_location_id'] : null;
+            app(StockService::class)->syncEditedOrder(
+                $locked->fresh('orderItems.product'),
+                $locationId,
+                $locationId !== null
+            );
+
+            return $locked->fresh('orderItems.product');
+        });
+
+        Log::info("Order #{$updatedOrder->order_code} edited by admin " . auth()->id() . " -> total={$updatedOrder->total_amount}, payment_status={$updatedOrder->payment_status}");
+
+        return redirect()->route('admin.orders.show', $updatedOrder)
+            ->with('success', 'Pesanan online ' . $updatedOrder->order_code . ' berhasil diperbarui.');
+    }
+
+    /**
      * PATCH /admin/orders/{order}/items-price
      * Ubah harga satuan per item pada pesanan online (bisa lebih murah atau lebih mahal)
      * dan sinkronkan subtotal/total pesanan (+ transaksi jika sudah lunas).

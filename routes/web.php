@@ -153,6 +153,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/orders', [\App\Http\Controllers\OrderController::class, 'index'])->name('orders.index');
         Route::get('/orders/create', [\App\Http\Controllers\OrderController::class, 'create'])->name('orders.create');
         Route::post('/orders', [\App\Http\Controllers\OrderController::class, 'store'])->name('orders.store');
+        Route::get('/orders/{order}/edit', [\App\Http\Controllers\OrderController::class, 'edit'])->name('orders.edit');
+        Route::put('/orders/{order}', [\App\Http\Controllers\OrderController::class, 'update'])->name('orders.update');
         Route::get('/orders/{order}', [\App\Http\Controllers\OrderController::class, 'show'])->name('orders.show');
         Route::patch('/orders/{order}/items-price', [\App\Http\Controllers\OrderController::class, 'updateItemPrices'])->name('orders.update-items-price');
         Route::post('/orders/{order}/status', [\App\Http\Controllers\OrderController::class, 'updateStatus'])->name('orders.update-status');
@@ -260,6 +262,8 @@ Route::middleware('auth')->group(function () {
         Route::put('/fixed-expenses/{fixedExpense}', [\App\Http\Controllers\FixedExpenseController::class, 'update'])->name('fixed-expenses.update');
         Route::post('/fixed-expenses/{fixedExpense}/toggle', [\App\Http\Controllers\FixedExpenseController::class, 'toggle'])->name('fixed-expenses.toggle');
         Route::delete('/fixed-expenses/{fixedExpense}', [\App\Http\Controllers\FixedExpenseController::class, 'destroy'])->name('fixed-expenses.destroy');
+        Route::post('/expenses', [\App\Http\Controllers\ExpenseController::class, 'store'])->name('expenses.store');
+        Route::delete('/expenses/{expense}', [\App\Http\Controllers\ExpenseController::class, 'destroy'])->name('expenses.destroy');
     });
 
     // ── Simulasi & Generator Paket Sesuai Budget (Admin, Kasir, Owner) ──

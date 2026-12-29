@@ -180,7 +180,7 @@
                  }
                  this.opSaving = true;
                  try {
-                     const res = await fetch('{{ route('expenses.store') }}', {
+                     const res = await fetch('{{ route('owner.expenses.store') }}', {
                          method: 'POST',
                          headers: {
                              'Content-Type': 'application/json',
@@ -204,7 +204,7 @@
              async deleteOpExpense(id) {
                  if (!confirm('Hapus pengeluaran operasional ini?')) return;
                  try {
-                     const res = await fetch('/expenses/' + id, {
+                     const res = await fetch('{{ url('owner/expenses') }}/' + id, {
                          method: 'DELETE',
                          headers: {
                              'Accept': 'application/json',

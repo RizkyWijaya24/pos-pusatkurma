@@ -449,16 +449,8 @@ class StockService
 
             $order->loadMissing('orderItems.product');
 
-            // Cek apakah stok untuk order ini sedang dalam kondisi terpotong (sale > return)
-            $saleCount = StockAdjustmentLog::where('reference_type', Order::class)
-                ->where('reference_id', $order->id)
-                ->where('type', 'sale')
-                ->count();
-            $returnCount = StockAdjustmentLog::where('reference_type', Order::class)
-                ->where('reference_id', $order->id)
-                ->where('type', 'return')
-                ->count();
-            $isCurrentlyDeducted = $saleCount > $returnCount;
+            // Cek apakah stok untuk order ini sedang dalam kondisi terpotong (berdasarkan net balance mutasi)
+            $isCurrentlyDeducted = $this->getNetDeductedOrderStocks($order->id)->isNotEmpty();
 
             if ($deductStock && $onlineLocation && !$isCurrentlyDeducted) {
                 foreach ($order->orderItems as $item) {
@@ -605,6 +597,58 @@ class StockService
                 str_contains($transaction->transaction_code, '-NS-')
             )) {
                 return 0;
+            }
+
+            // 0b. Transaksi mirroring Pesanan Online (TRX-ONL-...) mencatat mutasi stok di reference_type = Order::class.
+            // Gunakan net balance Order::class agar tidak pernah terjadi pengembalian stok ganda atau stok siluman.
+            if ($transaction->transaction_type === 'online' || str_starts_with((string) $transaction->transaction_code, 'TRX-ONL-')) {
+                $orderCode = str_starts_with((string) $transaction->transaction_code, 'TRX-ONL-')
+                    ? substr((string) $transaction->transaction_code, 8)
+                    : '';
+                $linkedOrder = $orderCode !== '' ? Order::where('order_code', $orderCode)->first() : null;
+                if (!$linkedOrder) {
+                    return 0;
+                }
+
+                $netDeducted = $this->getNetDeductedOrderStocks((int) $linkedOrder->id);
+                if ($netDeducted->isEmpty()) {
+                    return 0;
+                }
+
+                $restored = 0;
+                $userId = auth()->id() ?? $transaction->cashier_id ?? User::first()?->id ?? 1;
+                $note = $reason ?? "Pengembalian stok: Pesanan Online #{$linkedOrder->order_code} (transaksi dihapus/dibatalkan)";
+
+                foreach ($netDeducted as $row) {
+                    $product = Product::find($row['product_id']);
+                    if (!$product || $row['qty'] <= 0) {
+                        continue;
+                    }
+
+                    $ps = ProductStock::getOrCreate($product->id, $row['location_id']);
+                    $before = (float) $ps->stock;
+                    $after = $before + (float) $row['qty'];
+                    $ps->update(['stock' => $after]);
+
+                    StockAdjustmentLog::create([
+                        'product_id'      => $product->id,
+                        'location_id'     => $row['location_id'],
+                        'type'            => 'return',
+                        'quantity_before' => $before,
+                        'quantity_change' => (float) $row['qty'],
+                        'quantity_after'  => $after,
+                        'reference_type'  => Order::class,
+                        'reference_id'    => $linkedOrder->id,
+                        'created_by'      => $userId,
+                        'notes'           => $note,
+                        'created_at'      => now(),
+                    ]);
+
+                    $this->syncGlobalStock($product);
+                    $restored++;
+                }
+
+                return $restored;
             }
 
             // 1. Cek apakah stok transaksi ini sudah pernah dikembalikan sebelumnya (mencegah dobel kembalikan)
@@ -807,6 +851,177 @@ class StockService
     /**
      * Kembalikan stok pesanan online yang dibatalkan / gagal / dihapus.
      *
+    /**
+     * Hitung net potongan stok yang sedang aktif ditahan oleh sebuah Order per (product_id, location_id).
+     * Mengembalikan koleksi item dengan net_change < -0.0001 (artinya masih terpotong sebesar qty = abs(net_change)).
+     */
+    private function getNetDeductedOrderStocks(int $orderId): \Illuminate\Support\Collection
+    {
+        $logs = StockAdjustmentLog::where('reference_type', Order::class)
+            ->where('reference_id', $orderId)
+            ->get(['product_id', 'location_id', 'quantity_change']);
+
+        if ($logs->isEmpty()) {
+            return collect();
+        }
+
+        return $logs
+            ->groupBy(fn ($l) => $l->product_id . ':' . $l->location_id)
+            ->map(function ($group) {
+                $first = $group->first();
+                $net = (float) $group->sum('quantity_change');
+                return [
+                    'product_id'  => (int) $first->product_id,
+                    'location_id' => (int) $first->location_id,
+                    'net_change'  => $net,
+                    'qty'         => abs($net),
+                ];
+            })
+            ->filter(fn ($row) => $row['net_change'] < -0.0001)
+            ->values();
+    }
+
+    /**
+     * Ambil ID lokasi cabang tempat stok pesanan online saat ini sedang dipotong (atau null jika tidak/belum dipotong).
+     */
+    public function getActiveOrderDeductionLocationId(Order $order): ?int
+    {
+        $active = $this->getNetDeductedOrderStocks((int) $order->id)->first();
+        return $active ? (int) $active['location_id'] : null;
+    }
+
+    /**
+     * Sinkronkan mutasi stok & catatan omset Transaction setelah pesanan online diedit oleh Admin.
+     */
+    public function syncEditedOrder(Order $order, ?int $locationId = null, bool $deductStock = true): void
+    {
+        DB::transaction(function () use ($order, $locationId, $deductStock) {
+            $userId = auth()->id() ?? User::where('role', 'admin')->first()?->id ?? User::first()?->id ?? 1;
+
+            // 1. Kembalikan seluruh potongan stok aktif dari item/cabang sebelum edit (0 phantom stock jika sebelumnya tanpa potong stok)
+            $netDeducted = $this->getNetDeductedOrderStocks((int) $order->id);
+            foreach ($netDeducted as $row) {
+                $product = Product::find($row['product_id']);
+                if (!$product) {
+                    continue;
+                }
+                $qtyToReturn = (float) $row['qty'];
+                if ($qtyToReturn <= 0) {
+                    continue;
+                }
+
+                $ps = ProductStock::getOrCreate($product->id, $row['location_id']);
+                $before = (float) $ps->stock;
+                $after = $before + $qtyToReturn;
+                $ps->update(['stock' => $after]);
+
+                StockAdjustmentLog::create([
+                    'product_id'      => $product->id,
+                    'location_id'     => $row['location_id'],
+                    'type'            => 'return',
+                    'quantity_before' => $before,
+                    'quantity_change' => $qtyToReturn,
+                    'quantity_after'  => $after,
+                    'reference_type'  => Order::class,
+                    'reference_id'    => $order->id,
+                    'created_by'      => $userId,
+                    'notes'           => "Revisi Pesanan Online (kembalikan stok lama): #{$order->order_code}",
+                    'created_at'      => now(),
+                ]);
+
+                $this->syncGlobalStock($product);
+            }
+
+            $trxCode = 'TRX-ONL-' . $order->order_code;
+            $existingTrx = Transaction::where('transaction_code', $trxCode)->first();
+
+            // 2. Jika status pembayaran bukan paid (pending / failed), hapus mirroring Transaction
+            if ($order->payment_status !== 'paid') {
+                if ($existingTrx) {
+                    $existingTrx->delete();
+                }
+                return;
+            }
+
+            // 3. Jika status pembayaran paid: potong stok item terbaru (jika cabang dipilih) & update/buat Transaction
+            $order->load('orderItems.product');
+
+            $onlineLocation = null;
+            if ($deductStock && $locationId) {
+                $onlineLocation = StockLocation::where('id', $locationId)
+                    ->where('is_active', true)
+                    ->first();
+            }
+
+            if ($deductStock && $onlineLocation) {
+                foreach ($order->orderItems as $item) {
+                    if (!$item->product) {
+                        continue;
+                    }
+                    $this->deductSingleProductOrderStock(
+                        $item->product,
+                        $onlineLocation,
+                        (float) $item->qty,
+                        $order,
+                        "Penjualan Online (Update): {$order->order_code}"
+                    );
+                }
+            }
+
+            $itemsSummary = $order->orderItems->map(function ($item) {
+                $name = $item->product->name ?? ('Produk #' . $item->product_id);
+                $unit = $item->product->price_unit ?? 'pcs';
+                return $name . ' (' . $item->qty . ' ' . $unit . ' x ' . (int) $item->price . ')';
+            })->join(', ');
+
+            $totalCost = $order->orderItems->sum(function ($item) {
+                return round(($item->product->cost_price ?? 0) * (float) $item->qty);
+            });
+
+            $paymentMethod = match ($order->payment_channel) {
+                'whatsapp' => 'WHATSAPP',
+                'admin'    => 'ADMIN',
+                default    => strtoupper((string) ($order->payment_channel ?: 'ONLINE')),
+            };
+
+            $totalDiscount = (int) ($order->coupon_discount ?? 0) + (int) ($order->referral_discount ?? 0);
+            $branchName = ($deductStock && $onlineLocation)
+                ? $onlineLocation->name
+                : ($existingTrx?->branch ?? 'Online Shop');
+
+            if ($existingTrx) {
+                $existingTrx->update([
+                    'customer_name'  => $order->customer_name,
+                    'customer_phone' => $order->customer_phone,
+                    'items_summary'  => $itemsSummary,
+                    'total_price'    => (int) $order->subtotal_amount,
+                    'discount'       => $totalDiscount,
+                    'shipping_cost'  => (int) $order->shipping_cost,
+                    'total_cost'     => (int) $totalCost,
+                    'payment_status' => 'paid',
+                    'branch'         => $branchName,
+                ]);
+            } else {
+                Transaction::create([
+                    'cashier_id'       => $userId,
+                    'transaction_code' => $trxCode,
+                    'transaction_type' => 'online',
+                    'customer_name'    => $order->customer_name,
+                    'customer_phone'   => $order->customer_phone,
+                    'items_summary'    => $itemsSummary,
+                    'total_price'      => (int) $order->subtotal_amount,
+                    'discount'         => $totalDiscount,
+                    'shipping_cost'    => (int) $order->shipping_cost,
+                    'total_cost'       => (int) $totalCost,
+                    'payment_method'   => $paymentMethod,
+                    'payment_status'   => 'paid',
+                    'branch'           => $branchName,
+                ]);
+            }
+        });
+    }
+
+    /**
      * @param Order $order
      * @param string|null $reason
      * @return int
@@ -814,40 +1029,33 @@ class StockService
     public function restoreOrderStock(Order $order, ?string $reason = null): int
     {
         return DB::transaction(function () use ($order, $reason) {
-            $alreadyReturned = StockAdjustmentLog::where('reference_type', Order::class)
-                ->where('reference_id', $order->id)
-                ->where('type', 'return')
-                ->exists();
-
-            if ($alreadyReturned) {
-                return 0;
-            }
-
             $restoredCount = 0;
             $defaultReason = $reason ?? "Pengembalian stok: Pesanan Online #{$order->order_code} dibatalkan / dihapus";
             $userId = auth()->id() ?? User::where('role', 'admin')->first()?->id ?? User::first()?->id ?? 1;
 
-            $saleLogs = StockAdjustmentLog::where('reference_type', Order::class)
+            $netDeducted = $this->getNetDeductedOrderStocks((int) $order->id);
+            $hasAnyOrderLogs = StockAdjustmentLog::where('reference_type', Order::class)
                 ->where('reference_id', $order->id)
-                ->where('type', 'sale')
-                ->get();
+                ->exists();
+            $trxCode = 'TRX-ONL-' . $order->order_code;
+            $trx = Transaction::where('transaction_code', $trxCode)->first();
 
-            if ($saleLogs->isNotEmpty()) {
-                foreach ($saleLogs as $log) {
-                    $qtyToReturn = abs((float) $log->quantity_change);
+            if ($netDeducted->isNotEmpty()) {
+                foreach ($netDeducted as $row) {
+                    $qtyToReturn = (float) $row['qty'];
                     if ($qtyToReturn <= 0) continue;
 
-                    $product = Product::find($log->product_id);
+                    $product = Product::find($row['product_id']);
                     if (!$product) continue;
 
-                    $ps = ProductStock::getOrCreate($product->id, $log->location_id);
+                    $ps = ProductStock::getOrCreate($product->id, $row['location_id']);
                     $before = (float) $ps->stock;
                     $after = $before + $qtyToReturn;
                     $ps->update(['stock' => $after]);
 
                     StockAdjustmentLog::create([
                         'product_id'      => $product->id,
-                        'location_id'     => $log->location_id,
+                        'location_id'     => $row['location_id'],
                         'type'            => 'return',
                         'quantity_before' => $before,
                         'quantity_change' => $qtyToReturn,
@@ -862,8 +1070,8 @@ class StockService
                     $this->syncGlobalStock($product);
                     $restoredCount++;
                 }
-            } else {
-                // Jika order pernah lunas namun tidak ada log mutasi terpisah
+            } elseif (!$hasAnyOrderLogs && !$trx) {
+                // Fallback khusus order legacy lama yang pernah lunas sebelum sistem TRX-ONL & log mutasi ada
                 if ($order->payment_status === 'paid' || $order->status === 'paid') {
                     $onlineLocation = StockLocation::where('name', 'Cabang Rumah')->first() 
                         ?? StockLocation::gudang()->first() 

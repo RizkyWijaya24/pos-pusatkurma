@@ -30,8 +30,12 @@ class ExpenseController extends Controller
             'category' => $request->category,
             'amount' => $request->amount,
             'description' => $request->description,
-            'created_at' => $createdAt,
         ]);
+
+        if ($request->filled('expense_date')) {
+            $expense->created_at = $createdAt;
+            $expense->save();
+        }
 
         // Map additional info for UI rendering
         $formattedExpense = [
