@@ -882,6 +882,8 @@ class TransactionController extends Controller
             'items.*.qty' => 'required|numeric|min:0',
             'items.*.price_unit' => 'required|string',
             'items.*.price' => 'required|numeric|min:0',
+            'items.*.is_free_gift' => 'nullable|boolean',
+            'items.*.gift_promo_id' => 'nullable|integer',
         ], [
             'customer_name.required_if' => 'Nama pemesan wajib diisi untuk metode pembayaran DP.',
             'dp_amount.required_if'     => 'Nominal DP wajib diisi.',
@@ -933,11 +935,45 @@ class TransactionController extends Controller
             ], 422);
         }
 
+        // Hitung subtotal berbayar server-side (tidak termasuk hadiah gratis) untuk validasi promo kupon & hadiah gratis
+        $memberTierForCheck = ($member && $member->is_active) ? $member->tier : null;
+        $paidSubtotalServer = 0;
+        foreach ($request->items as $rawIt) {
+            if (!empty($rawIt['is_free_gift'])) {
+                continue;
+            }
+            $itQty = (float) ($rawIt['qty'] ?? 0);
+            $prodForCheck = $resolveProduct($rawIt);
+            if ($prodForCheck) {
+                $unitForCheck = $prodForCheck->resolveUnitPrice($itQty, $memberTierForCheck)['unit_price'];
+            } else {
+                $unitForCheck = (int) round((float) ($rawIt['price'] ?? 0));
+            }
+            $paidSubtotalServer += (int) (round(($unitForCheck * $itQty) / 500) * 500);
+        }
+
+        $promoService = app(\App\Services\PromoService::class);
+        $appliedFreeGiftPromoIds = [];
+        try {
+            $appliedFreeGiftPromoIds = $promoService->validateFreeGiftItems(
+                $request->items,
+                $paidSubtotalServer,
+                'pos',
+                $cashierBranch,
+                $member ? $member->isReseller() : false
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
         $appliedPromoCode = null;
         if ($request->filled('promo_code')) {
-            $couponCheck = app(\App\Services\PromoService::class)->validateCoupon(
+            $couponCheck = $promoService->validateCoupon(
                 (string) $request->input('promo_code'),
-                (int) collect($request->items)->sum(fn ($i) => ((float) $i['qty']) * ((float) $i['price'])),
+                $paidSubtotalServer,
                 'pos',
                 $cashierBranch
             );
@@ -1138,6 +1174,9 @@ class TransactionController extends Controller
 
         if ($appliedPromoCode) {
             app(\App\Services\PromoService::class)->incrementUsageByCode($appliedPromoCode);
+        }
+        if (!empty($appliedFreeGiftPromoIds)) {
+            app(\App\Services\PromoService::class)->incrementUsageByIds($appliedFreeGiftPromoIds);
         }
 
         $transaction->load('installments', 'member');

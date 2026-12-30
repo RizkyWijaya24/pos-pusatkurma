@@ -17,6 +17,7 @@ class Promo extends Model
         'discount_value',
         'buy_qty',
         'get_qty',
+        'gift_allow_multiple',
         'max_discount',
         'min_purchase',
         'branch',
@@ -35,6 +36,7 @@ class Promo extends Model
             'discount_value' => 'integer',
             'buy_qty' => 'integer',
             'get_qty' => 'integer',
+            'gift_allow_multiple' => 'boolean',
             'max_discount' => 'integer',
             'min_purchase' => 'integer',
             'usage_limit' => 'integer',
@@ -87,6 +89,13 @@ class Promo extends Model
 
     public function getBadgeLabel(): string
     {
+        if ($this->discount_type === 'free_gift') {
+            $g = $this->get_qty ?: 1;
+            $minText = $this->min_purchase > 0
+                ? 'Min. Rp ' . number_format($this->min_purchase, 0, ',', '.')
+                : 'Tanpa Min.';
+            return "{$minText} → Gratis {$g} Produk";
+        }
         if ($this->discount_type === 'buy_x_get_y') {
             $b = $this->buy_qty ?: 2;
             $g = $this->get_qty ?: 1;

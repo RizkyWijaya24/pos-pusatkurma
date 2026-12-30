@@ -23,8 +23,8 @@ class PromoService
             }
 
             $version = PosCache::productsVersion();
-            $allAuto = Cache::store('file')->remember("active_auto_promos_v{$version}", 3600, function () {
-                return Promo::with('products:id')
+            $allAuto = Cache::store('file')->remember("active_auto_promos_v2_{$version}", 3600, function () {
+                return Promo::with('products:id,sku,name,selling_price,cost_price,price_unit,stock,is_active')
                     ->where('is_active', true)
                     ->whereNull('code')
                     ->orderByDesc('id')
@@ -51,6 +51,9 @@ class PromoService
         $bestSavingScore = 0;
 
         foreach ($activePromos as $promo) {
+            if ($promo->discount_type === 'free_gift') {
+                continue;
+            }
             if ($isWholesale && $promo->exclude_wholesale) {
                 continue;
             }
@@ -207,6 +210,146 @@ class PromoService
         }
 
         return ['valid' => false, 'message' => 'Kode promo tidak ditemukan atau sudah tidak berlaku.'];
+    }
+
+    /**
+     * Ambil daftar promo Hadiah Produk Gratis (min. belanja) yang aktif untuk POS / Shop.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getActiveFreeGiftPromos(string $channel = 'pos', ?string $branch = null): array
+    {
+        $activeAuto = $this->getActiveAutoPromos($channel, $branch);
+        if ($activeAuto->isEmpty()) {
+            return [];
+        }
+
+        return $activeAuto
+            ->filter(fn (Promo $p) => $p->discount_type === 'free_gift')
+            ->map(function (Promo $promo) {
+                $giftProducts = $promo->products
+                    ->filter(fn ($gp) => (bool) ($gp->is_active ?? true))
+                    ->map(fn ($gp) => [
+                        'id' => (int) $gp->id,
+                        'sku' => (string) ($gp->sku ?? ''),
+                        'name' => (string) $gp->name,
+                        'price_unit' => (string) ($gp->price_unit ?? 'pcs'),
+                        'normal_price' => (int) $gp->selling_price,
+                    ])
+                    ->values()
+                    ->all();
+
+                if (empty($giftProducts)) {
+                    return null;
+                }
+
+                return [
+                    'id' => (int) $promo->id,
+                    'name' => (string) $promo->name,
+                    'min_purchase' => max(0, (int) $promo->min_purchase),
+                    'gift_qty' => max(1, (int) ($promo->get_qty ?: 1)),
+                    'allow_multiple' => (bool) ($promo->gift_allow_multiple ?? false),
+                    'exclude_wholesale' => (bool) $promo->exclude_wholesale,
+                    'gift_products' => $giftProducts,
+                ];
+            })
+            ->filter()
+            ->sortBy('min_purchase')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Validasi server-side seluruh item hadiah gratis (is_free_gift) pada checkout POS.
+     * Mengembalikan daftar promo_id yang benar-benar terpakai, atau melempar RuntimeException jika syarat tidak terpenuhi.
+     *
+     * @return array<int, int> Promo IDs yang digunakan pada transaksi ini
+     * @throws \RuntimeException
+     */
+    public function validateFreeGiftItems(
+        array $requestItems,
+        int $paidSubtotal,
+        string $channel = 'pos',
+        ?string $branch = null,
+        bool $isWholesale = false
+    ): array {
+        $giftItems = array_values(array_filter($requestItems, fn ($it) => !empty($it['is_free_gift'])));
+        if (empty($giftItems)) {
+            return [];
+        }
+
+        $activeFreePromos = $this->getActiveAutoPromos($channel, $branch)
+            ->filter(fn (Promo $p) => $p->discount_type === 'free_gift')
+            ->keyBy('id');
+
+        $claimedQtyByPromo = [];
+
+        foreach ($giftItems as $item) {
+            $promoId = (int) ($item['gift_promo_id'] ?? 0);
+            $productId = (int) ($item['id'] ?? 0);
+            $qty = (float) ($item['qty'] ?? 0);
+
+            if ($qty <= 0) {
+                continue;
+            }
+
+            /** @var Promo|null $promo */
+            $promo = $activeFreePromos->get($promoId);
+            if (!$promo) {
+                throw new \RuntimeException('Promo hadiah gratis sudah tidak aktif atau tidak berlaku di cabang ini.');
+            }
+
+            if ($isWholesale && $promo->exclude_wholesale) {
+                throw new \RuntimeException('Promo hadiah gratis "' . $promo->name . '" tidak berlaku untuk transaksi reseller/grosir.');
+            }
+
+            $minPurchase = max(0, (int) $promo->min_purchase);
+            if ($paidSubtotal < $minPurchase) {
+                throw new \RuntimeException(
+                    'Belanja belum memenuhi minimal Rp ' . number_format($minPurchase, 0, ',', '.')
+                    . ' untuk hadiah gratis "' . $promo->name . '".'
+                );
+            }
+
+            if (!$promo->products->contains('id', $productId)) {
+                throw new \RuntimeException('Produk "' . ($item['name'] ?? 'Item') . '" tidak termasuk daftar hadiah promo "' . $promo->name . '".');
+            }
+
+            $claimedQtyByPromo[$promoId] = ($claimedQtyByPromo[$promoId] ?? 0.0) + $qty;
+        }
+
+        foreach ($claimedQtyByPromo as $promoId => $totalClaimedQty) {
+            /** @var Promo $promo */
+            $promo = $activeFreePromos->get($promoId);
+            $baseGiftQty = max(1, (int) ($promo->get_qty ?: 1));
+            $minPurchase = max(0, (int) $promo->min_purchase);
+            $multiplier = ($promo->gift_allow_multiple && $minPurchase > 0)
+                ? max(1, (int) floor($paidSubtotal / $minPurchase))
+                : 1;
+            $maxAllowedQty = $baseGiftQty * $multiplier;
+
+            if ($totalClaimedQty > $maxAllowedQty + 0.0001) {
+                throw new \RuntimeException(
+                    'Jumlah hadiah gratis untuk promo "' . $promo->name . '" melebihi batas maksimal (' . $maxAllowedQty . ').'
+                );
+            }
+        }
+
+        return array_keys($claimedQtyByPromo);
+    }
+
+    /**
+     * Tambah used_count untuk daftar ID promo (misal promo hadiah gratis yang berhasil diklaim).
+     *
+     * @param array<int, int> $promoIds
+     */
+    public function incrementUsageByIds(array $promoIds): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $promoIds))));
+        if (empty($ids) || !Schema::hasTable('promos')) {
+            return;
+        }
+        Promo::whereIn('id', $ids)->increment('used_count');
     }
 
     public function incrementUsageByCode(?string $code): void

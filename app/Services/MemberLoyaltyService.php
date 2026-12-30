@@ -186,18 +186,29 @@ class MemberLoyaltyService
             }
 
             $qty = floatval($item['qty'] ?? 0);
+            $isFreeGift = !empty($item['is_free_gift']);
             if ($product) {
-                $resolved = $product->resolveUnitPrice($qty, $memberTier);
-                $unitPrice = $resolved['unit_price'];
-                $pricingMode = $resolved['pricing_mode'];
-                $costPrice = (int) $product->cost_price;
-                $unit = (string) ($item['price_unit'] ?? $product->price_unit);
-                $prodName = $product->name;
-                $productId = $product->id;
-                $productPointFlag = (bool) ($product->is_point_eligible ?? true);
+                if ($isFreeGift) {
+                    $unitPrice = 0;
+                    $pricingMode = 'free_gift';
+                    $costPrice = (int) $product->cost_price;
+                    $unit = (string) ($item['price_unit'] ?? $product->price_unit);
+                    $prodName = $product->name;
+                    $productId = $product->id;
+                    $productPointFlag = false;
+                } else {
+                    $resolved = $product->resolveUnitPrice($qty, $memberTier);
+                    $unitPrice = $resolved['unit_price'];
+                    $pricingMode = $resolved['pricing_mode'];
+                    $costPrice = (int) $product->cost_price;
+                    $unit = (string) ($item['price_unit'] ?? $product->price_unit);
+                    $prodName = $product->name;
+                    $productId = $product->id;
+                    $productPointFlag = (bool) ($product->is_point_eligible ?? true);
+                }
             } else {
-                $unitPrice = (int) round(floatval($item['price'] ?? 0));
-                $pricingMode = 'retail';
+                $unitPrice = $isFreeGift ? 0 : (int) round(floatval($item['price'] ?? 0));
+                $pricingMode = $isFreeGift ? 'free_gift' : 'retail';
                 $costPrice = 0;
                 $unit = (string) ($item['price_unit'] ?? 'pcs');
                 $prodName = (string) ($item['name'] ?? 'Item');
@@ -206,11 +217,12 @@ class MemberLoyaltyService
             }
 
             // Match Kasir POS rounding per line item (nearest Rp 500 step)
-            $lineSubtotal = (int) (round(($unitPrice * $qty) / 500) * 500);
+            $lineSubtotal = $isFreeGift ? 0 : (int) (round(($unitPrice * $qty) / 500) * 500);
             $lineCost = (int) round($costPrice * $qty);
 
             $unitLower = strtolower(trim($unit));
-            $isItemPointEligible = $canEarnBase
+            $isItemPointEligible = !$isFreeGift
+                && $canEarnBase
                 && $productPointFlag
                 && !in_array($unitLower, $excludedUnits, true)
                 && (!$settings->exclude_tiered_price_items || $pricingMode === 'retail');
@@ -231,6 +243,7 @@ class MemberLoyaltyService
                 'cost_price' => $costPrice,
                 'pricing_mode' => $pricingMode,
                 'is_point_eligible' => $isItemPointEligible,
+                'is_free_gift' => $isFreeGift,
                 'line_subtotal' => $lineSubtotal,
             ];
         }
@@ -287,6 +300,9 @@ class MemberLoyaltyService
         }
 
         $itemsSummary = collect($evaluatedItems)->map(function ($it) {
+            if (!empty($it['is_free_gift'])) {
+                return $it['product_name'] . ' [GRATIS] (' . $it['qty'] . ' ' . $it['unit'] . ' x 0)';
+            }
             return $it['product_name'] . ' (' . $it['qty'] . ' ' . $it['unit'] . ' x ' . $it['unit_price'] . ')';
         })->join(', ');
 

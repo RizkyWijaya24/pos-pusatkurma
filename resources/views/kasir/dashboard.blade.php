@@ -54,6 +54,7 @@
         <script type="application/json" id="affiliates-data">@json($affiliates)</script>
         <script type="application/json" id="unpaid-dp-data">@json($unpaidDpMapped ?? [])</script>
         <script type="application/json" id="loyalty-settings-data">@json($loyaltySettings ?? \App\Models\LoyaltySetting::defaultAttributes())</script>
+        <script type="application/json" id="free-gift-promos-data">@json($freeGiftPromos ?? [])</script>
 
         <!-- Alpine.js POS State Definition -->
         <script>
@@ -125,6 +126,9 @@
             appliedPromoCoupon: null,
             promoApplying: false,
             promoMessage: '',
+            freeGiftPromos: JSON.parse(document.getElementById('free-gift-promos-data')?.textContent || '[]'),
+            notifiedGiftPromoIds: [],
+            _reconcilingGifts: false,
             showReceipt: false,
             showQtyModal: false,
             qtyProduct: null,
@@ -159,6 +163,10 @@
                     try {
                         localStorage.setItem('pos_kasir_cart', JSON.stringify(val || []));
                     } catch(e) {}
+                    this.reconcileFreeGifts();
+                });
+                this.$watch('selectedMember', () => {
+                    this.reconcileFreeGifts();
                 });
                 this.$watch('discount', val => {
                     try {
@@ -209,6 +217,10 @@
                         this.products = nextProducts;
                         if (Array.isArray(data.categories)) {
                             this.categories = data.categories;
+                        }
+                        if (Array.isArray(data.free_gift_promos)) {
+                            this.freeGiftPromos = data.free_gift_promos;
+                            this.reconcileFreeGifts();
                         }
                         this.productsVersion = data.version || this.productsVersion;
 
@@ -508,6 +520,12 @@
                 return scoredList.map(item => item.product);
             },
 
+            totalCartQtyForProduct(productId) {
+                return this.cart
+                    .filter(c => Number(c.id) === Number(productId))
+                    .reduce((sum, c) => sum + (parseFloat(c.qty) || 0), 0);
+            },
+
             addToCart(product) {
                 if (product.price_unit === 'gram' || product.price_unit === 'kg') {
                     this.qtyProduct = product;
@@ -517,13 +535,14 @@
                     this.qtyCartId = null;
                     this.showQtyModal = true;
                 } else {
-                    const item = this.cart.find(c => c.id === product.id);
+                    const item = this.cart.find(c => c.id === product.id && !c.is_free_gift);
+                    const totalInCart = this.totalCartQtyForProduct(product.id);
+                    if (totalInCart + 1 > product.stock) {
+                        this.showToast('Stok tidak mencukupi!', 'warning');
+                        return;
+                    }
                     if (item) {
-                        if (item.qty < product.stock) {
-                            item.qty++;
-                        } else {
-                            this.showToast('Stok tidak mencukupi!', 'warning');
-                        }
+                        item.qty++;
                     } else {
                         this.cart.push({
                             ...product,
@@ -591,7 +610,8 @@
                 if (this.qtyMode === 'edit') {
                     const item = this.cart.find(c => c.cart_id === this.qtyCartId);
                     if (item) {
-                        if (qty > this.qtyProduct.stock) {
+                        const otherQty = this.totalCartQtyForProduct(this.qtyProduct.id) - (parseFloat(item.qty) || 0);
+                        if (otherQty + qty > this.qtyProduct.stock) {
                             this.showToast('Stok tidak mencukupi! Tersedia: ' + this.formatStock(this.qtyProduct.stock, this.qtyProduct.price_unit), 'warning');
                             return;
                         }
@@ -599,7 +619,8 @@
                     }
                 } else {
                     // Always add as a new separate item row for weight products
-                    if (qty > this.qtyProduct.stock) {
+                    const totalExisting = this.totalCartQtyForProduct(this.qtyProduct.id);
+                    if (totalExisting + qty > this.qtyProduct.stock) {
                         this.showToast('Stok tidak mencukupi! Tersedia: ' + this.formatStock(this.qtyProduct.stock, this.qtyProduct.price_unit), 'warning');
                         return;
                     }
@@ -619,19 +640,26 @@
             updateQty(cart_id, qty) {
                 const item = this.cart.find(c => c.cart_id === cart_id);
                 if (item) {
+                    if (item.is_free_gift) return;
                     const product = this.products.find(p => p.id === item.id);
                     if (qty <= 0) {
                         this.cart = this.cart.filter(c => c.cart_id !== cart_id);
                         this.showToast(item.name + ' dihapus dari keranjang.', 'info');
-                    } else if (!product || qty <= product.stock) {
-                        item.qty = parseFloat(qty);
                     } else {
-                        this.showToast('Stok tidak mencukupi!', 'warning');
+                        const otherQty = this.totalCartQtyForProduct(item.id) - (parseFloat(item.qty) || 0);
+                        if (!product || (otherQty + parseFloat(qty)) <= product.stock) {
+                            item.qty = parseFloat(qty);
+                        } else {
+                            this.showToast('Stok tidak mencukupi!', 'warning');
+                        }
                     }
                 }
             },
 
             getItemPrice(item) {
+                if (item && item.is_free_gift) {
+                    return 0;
+                }
                 const liveProd = this.products.find(p => p.id === item.id) || item;
                 if (this.selectedMember && this.selectedMember.tier === 'reseller' && liveProd.reseller_price && parseFloat(liveProd.reseller_price) > 0) {
                     return parseFloat(liveProd.reseller_price);
@@ -650,8 +678,201 @@
                 return parseFloat(liveProd.price || item.price);
             },
 
+            get paidSubtotal() {
+                return this.cart.reduce((sum, item) => {
+                    if (item.is_free_gift) return sum;
+                    return sum + Math.round((this.getItemPrice(item) * item.qty) / 500) * 500;
+                }, 0);
+            },
+
             get subtotal() {
-                return this.cart.reduce((sum, item) => sum + Math.round((this.getItemPrice(item) * item.qty) / 500) * 500, 0);
+                return this.paidSubtotal;
+            },
+
+            get isResellerMember() {
+                return Boolean(this.selectedMember && this.selectedMember.tier === 'reseller');
+            },
+
+            getMaxGiftQty(promo) {
+                if (!promo) return 0;
+                if (this.isResellerMember && promo.exclude_wholesale) return 0;
+                const minPurchase = parseInt(promo.min_purchase || 0, 10);
+                if (this.paidSubtotal < minPurchase) return 0;
+                const baseQty = Math.max(1, parseInt(promo.gift_qty || 1, 10));
+                if (promo.allow_multiple && minPurchase > 0) {
+                    return Math.floor(this.paidSubtotal / minPurchase) * baseQty;
+                }
+                return baseQty;
+            },
+
+            getClaimedGiftQty(promoId) {
+                return this.cart
+                    .filter(c => c.is_free_gift && Number(c.gift_promo_id) === Number(promoId))
+                    .reduce((sum, c) => sum + (parseFloat(c.qty) || 0), 0);
+            },
+
+            get eligibleFreeGiftPromos() {
+                if (!Array.isArray(this.freeGiftPromos) || this.freeGiftPromos.length === 0) return [];
+                return this.freeGiftPromos
+                    .map(promo => {
+                        const maxQty = this.getMaxGiftQty(promo);
+                        if (maxQty <= 0) return null;
+                        const claimedQty = this.getClaimedGiftQty(promo.id);
+                        const giftProducts = (promo.gift_products || []).map(gp => {
+                            const liveProd = this.products.find(p => Number(p.id) === Number(gp.id));
+                            const rawStock = liveProd ? (parseFloat(liveProd.stock) || 0) : 0;
+                            const usedInCart = liveProd ? this.totalCartQtyForProduct(liveProd.id) : 0;
+                            return {
+                                ...gp,
+                                branch_stock: rawStock,
+                                available_stock: Math.max(0, rawStock - usedInCart),
+                            };
+                        });
+                        return {
+                            ...promo,
+                            maxQty,
+                            claimedQty,
+                            remainingQty: Math.max(0, maxQty - claimedQty),
+                            giftProducts,
+                        };
+                    })
+                    .filter(Boolean);
+            },
+
+            get hasUnclaimedFreeGift() {
+                return this.eligibleFreeGiftPromos.some(p => p.remainingQty > 0);
+            },
+
+            get upcomingFreeGiftPromo() {
+                if (this.paidSubtotal <= 0 || !Array.isArray(this.freeGiftPromos) || this.freeGiftPromos.length === 0) {
+                    return null;
+                }
+                const next = this.freeGiftPromos.find(promo => {
+                    if (this.isResellerMember && promo.exclude_wholesale) return false;
+                    return parseInt(promo.min_purchase || 0, 10) > this.paidSubtotal;
+                });
+                if (!next) return null;
+                const target = Math.max(1, parseInt(next.min_purchase || 0, 10));
+                return {
+                    promo: next,
+                    remainingAmount: Math.max(0, target - this.paidSubtotal),
+                    progressPct: Math.min(100, Math.round((this.paidSubtotal / target) * 100)),
+                };
+            },
+
+            reconcileFreeGifts() {
+                if (this._reconcilingGifts) return;
+                this._reconcilingGifts = true;
+                try {
+                    const promoMap = new Map((this.freeGiftPromos || []).map(p => [Number(p.id), p]));
+                    const keptByPromo = {};
+                    let adjusted = false;
+                    const nextCart = [];
+
+                    for (const item of this.cart) {
+                        if (!item.is_free_gift) {
+                            nextCart.push(item);
+                            continue;
+                        }
+                        const pId = Number(item.gift_promo_id || 0);
+                        const promo = promoMap.get(pId);
+                        const maxQty = promo ? this.getMaxGiftQty(promo) : 0;
+                        if (!promo || maxQty <= 0) {
+                            adjusted = true;
+                            continue;
+                        }
+                        const already = keptByPromo[pId] || 0;
+                        const remain = maxQty - already;
+                        if (remain <= 0) {
+                            adjusted = true;
+                            continue;
+                        }
+                        if ((parseFloat(item.qty) || 0) > remain) {
+                            nextCart.push({ ...item, qty: remain });
+                            keptByPromo[pId] = already + remain;
+                            adjusted = true;
+                        } else {
+                            nextCart.push(item);
+                            keptByPromo[pId] = already + (parseFloat(item.qty) || 0);
+                        }
+                    }
+
+                    if (adjusted) {
+                        this.cart = nextCart;
+                        this.showToast('Belanja di bawah minimal promo — produk gratis disesuaikan/dihapus.', 'info');
+                    }
+
+                    const activeEligible = this.eligibleFreeGiftPromos;
+                    const activeEligibleIds = new Set(activeEligible.map(p => Number(p.id)));
+                    this.notifiedGiftPromoIds = this.notifiedGiftPromoIds.filter(id => activeEligibleIds.has(Number(id)));
+
+                    for (const gp of activeEligible) {
+                        const gpId = Number(gp.id);
+                        if (gp.remainingQty > 0 && !this.notifiedGiftPromoIds.includes(gpId)) {
+                            this.notifiedGiftPromoIds.push(gpId);
+                            const firstGiftName = (gp.giftProducts && gp.giftProducts[0]) ? gp.giftProducts[0].name : 'Produk Gratis';
+                            this.showToast(
+                                `Promo "${gp.name}" aktif! Belanja capai ${this.formatRupiah(gp.min_purchase)} — berhak Gratis ${gp.remainingQty} ${firstGiftName}. Klik Tambahkan di keranjang.`,
+                                'success'
+                            );
+                        }
+                    }
+                } finally {
+                    this._reconcilingGifts = false;
+                }
+            },
+
+            claimFreeGift(promo, giftProd) {
+                if (!promo || !giftProd) return;
+                const maxQty = this.getMaxGiftQty(promo);
+                const claimedQty = this.getClaimedGiftQty(promo.id);
+                const remaining = Math.max(0, maxQty - claimedQty);
+                if (remaining <= 0) {
+                    this.showToast('Kuota hadiah gratis promo ini sudah terpenuhi di keranjang.', 'info');
+                    return;
+                }
+
+                const liveProd = this.products.find(p => Number(p.id) === Number(giftProd.id));
+                const rawStock = liveProd ? (parseFloat(liveProd.stock) || 0) : 0;
+                const avail = Math.max(0, rawStock - this.totalCartQtyForProduct(giftProd.id));
+                if (avail <= 0) {
+                    this.showToast('Stok produk hadiah "' + giftProd.name + '" di cabang ini habis!', 'warning');
+                    return;
+                }
+
+                const isWeight = (giftProd.price_unit || '').toLowerCase() === 'gram';
+                const addQty = isWeight ? Math.min(remaining, avail) : Math.min(remaining, Math.floor(avail));
+                if (addQty <= 0) {
+                    this.showToast('Stok produk hadiah "' + giftProd.name + '" tidak mencukupi!', 'warning');
+                    return;
+                }
+
+                const existing = this.cart.find(c => c.is_free_gift && Number(c.gift_promo_id) === Number(promo.id) && Number(c.id) === Number(giftProd.id));
+                if (existing) {
+                    existing.qty = (parseFloat(existing.qty) || 0) + addQty;
+                } else {
+                    this.cart.push({
+                        ...(liveProd || {}),
+                        id: giftProd.id,
+                        sku: giftProd.sku || (liveProd ? liveProd.sku : ''),
+                        name: giftProd.name,
+                        price_unit: giftProd.price_unit || 'pcs',
+                        normal_price: giftProd.normal_price || (liveProd ? liveProd.selling_price : 0),
+                        price: 0,
+                        selling_price: 0,
+                        cart_id: 'gift_' + promo.id + '_' + giftProd.id + '_' + Date.now(),
+                        qty: addQty,
+                        is_free_gift: true,
+                        gift_promo_id: promo.id,
+                        gift_promo_name: promo.name,
+                    });
+                }
+
+                this.showToast(`Hadiah gratis "${giftProd.name}" (${addQty} ${giftProd.price_unit || 'pcs'}) ditambahkan ke keranjang (Rp 0)!`, 'success');
+            },
+
+            removeFreeGift(cartId) {
+                this.cart = this.cart.filter(c => c.cart_id !== cartId);
             },
 
             get discountAmount() {
@@ -660,6 +881,7 @@
             },
 
             getItemPromo(item) {
+                if (item && item.is_free_gift) return null;
                 const liveProd = this.products.find(p => p.id === item.id) || item;
                 const promo = liveProd.promo || null;
                 if (!promo) return null;
@@ -924,7 +1146,9 @@
                             name: item.name,
                             qty: item.qty,
                             price_unit: item.price_unit,
-                            price: this.getItemPrice(item)
+                            price: this.getItemPrice(item),
+                            is_free_gift: Boolean(item.is_free_gift),
+                            gift_promo_id: item.gift_promo_id || null
                         }))
                     })
                 })
@@ -1043,6 +1267,7 @@
                 this.appliedPromoCoupon = null;
                 this.promoCodeInput = '';
                 this.promoMessage = '';
+                this.notifiedGiftPromoIds = [];
                 this.showReceipt = false;
                 this.checkoutStage = 0;
                 this.cashReceived = '';
@@ -1988,23 +2213,94 @@
                         </div>
                     </template>
 
+                    <!-- Progress Nudge Menuju Promo Hadiah Gratis -->
+                    <template x-if="upcomingFreeGiftPromo && eligibleFreeGiftPromos.length === 0">
+                        <div class="p-2.5 rounded-2xl border border-amber-200 bg-amber-50/80 text-xs">
+                            <div class="flex items-center justify-between gap-2 font-bold text-amber-900">
+                                <span x-text="'Tambah ' + formatRupiah(upcomingFreeGiftPromo.remainingAmount) + ' lagi!'"></span>
+                                <span class="text-[10px] font-extrabold text-amber-700" x-text="upcomingFreeGiftPromo.progressPct + '%'"></span>
+                            </div>
+                            <div class="text-[11px] text-amber-800 mt-0.5"
+                                 x-text="'Gratis ' + upcomingFreeGiftPromo.promo.gift_qty + ' ' + ((upcomingFreeGiftPromo.promo.gift_products[0] && upcomingFreeGiftPromo.promo.gift_products[0].name) || 'produk') + ' (' + upcomingFreeGiftPromo.promo.name + ')'"></div>
+                            <div class="w-full h-1.5 bg-amber-200/70 rounded-full overflow-hidden mt-1.5">
+                                <div class="h-full bg-amber-500 rounded-full transition-all" :style="'width:' + upcomingFreeGiftPromo.progressPct + '%'"></div>
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- Banner Notifikasi Hadiah Produk Gratis Aktif -->
+                    <template x-for="gp in eligibleFreeGiftPromos" :key="'gift-banner-' + gp.id">
+                        <div class="p-3 rounded-2xl border-2 border-emerald-400 bg-emerald-50 space-y-2 shadow-sm">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-700 text-white">
+                                        Hadiah Gratis Terbuka
+                                    </span>
+                                    <div class="font-extrabold text-xs text-emerald-950 mt-1" x-text="gp.name"></div>
+                                    <div class="text-[11px] font-semibold text-emerald-800"
+                                         x-text="gp.remainingQty > 0 ? ('Berhak ambil ' + gp.remainingQty + ' produk gratis lagi (dari kuota ' + gp.maxQty + ').') : ('Semua ' + gp.maxQty + ' hadiah gratis sudah masuk keranjang.')"></div>
+                                </div>
+                            </div>
+                            <template x-if="gp.remainingQty > 0">
+                                <div class="flex flex-col gap-1.5">
+                                    <template x-for="gprod in gp.giftProducts" :key="'gbtn-' + gp.id + '-' + gprod.id">
+                                        <button type="button"
+                                                @click="claimFreeGift(gp, gprod)"
+                                                :disabled="gprod.available_stock <= 0"
+                                                class="w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold border transition flex items-center justify-between gap-2"
+                                                :class="gprod.available_stock > 0 ? 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700 cursor-pointer' : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'">
+                                            <span class="truncate" x-text="'+ Gratis ' + gprod.name"></span>
+                                            <span class="text-[10px] font-bold shrink-0 opacity-90"
+                                                  x-text="gprod.available_stock > 0 ? ('Stok: ' + formatStock(gprod.available_stock, gprod.price_unit)) : 'Stok Habis'"></span>
+                                        </button>
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+
                     <!-- List of Items -->
                     <template x-for="item in cart" :key="item.cart_id">
-                        <div class="flex gap-3 justify-between items-center p-3 rounded-2xl bg-slate-50 border border-slate-100/50 hover:bg-slate-100/30 transition duration-150">
-                            <div class="overflow-hidden flex-grow cursor-pointer" @click="qtyProduct = products.find(p => p.id === item.id); qtyValue = item.qty.toString(); qtyCartId = item.cart_id; qtyMode = 'edit'; showQtyModal = true;">
-                                <h4 class="font-bold text-sm text-slate-800 truncate" x-text="item.name"></h4>
-                                <div class="text-xs text-slate-600 font-semibold mt-1">
-                                    <span x-text="formatQty(item.qty, item.price_unit) + ' = ' + formatRupiah(Math.round((getItemPrice(item) * item.qty) / 500) * 500)"></span>
+                        <div class="flex gap-3 justify-between items-center p-3 rounded-2xl border transition duration-150"
+                             :class="item.is_free_gift ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-100/50 hover:bg-slate-100/30'">
+                            <div class="overflow-hidden flex-grow"
+                                 :class="item.is_free_gift ? '' : 'cursor-pointer'"
+                                 @click="if (!item.is_free_gift) { qtyProduct = products.find(p => p.id === item.id); qtyValue = item.qty.toString(); qtyCartId = item.cart_id; qtyMode = 'edit'; showQtyModal = true; }">
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <span x-show="item.is_free_gift" class="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-black uppercase shrink-0">GRATIS</span>
+                                    <h4 class="font-bold text-sm truncate" :class="item.is_free_gift ? 'text-emerald-950' : 'text-slate-800'" x-text="item.name"></h4>
                                 </div>
-                                <div class="text-[10px] text-slate-400 font-medium mt-0.5" x-text="'(Harga: ' + formatRupiah(getItemPrice(item)) + '/' + item.price_unit + ')'"></div>
+                                <template x-if="item.is_free_gift">
+                                    <div class="text-xs text-emerald-800 font-extrabold mt-1">
+                                        <span x-text="formatQty(item.qty, item.price_unit) + ' = Rp 0'"></span>
+                                        <span class="text-[10px] font-semibold text-emerald-700 line-through ml-1"
+                                              x-show="item.normal_price > 0"
+                                              x-text="formatRupiah(item.normal_price * item.qty)"></span>
+                                    </div>
+                                </template>
+                                <template x-if="!item.is_free_gift">
+                                    <div>
+                                        <div class="text-xs text-slate-600 font-semibold mt-1">
+                                            <span x-text="formatQty(item.qty, item.price_unit) + ' = ' + formatRupiah(Math.round((getItemPrice(item) * item.qty) / 500) * 500)"></span>
+                                        </div>
+                                        <div class="text-[10px] text-slate-400 font-medium mt-0.5" x-text="'(Harga: ' + formatRupiah(getItemPrice(item)) + '/' + item.price_unit + ')'"></div>
+                                    </div>
+                                </template>
                             </div>
 
-                            <!-- Quantity control -->
-                            <div class="flex items-center gap-2 shrink-0">
-                                <button type="button" @click="updateQty(item.cart_id, item.qty - (item.price_unit === 'gram' ? 100 : 1))" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 font-bold flex items-center justify-center">-</button>
-                                <span class="font-bold text-xs text-slate-800 w-16 text-center whitespace-nowrap cursor-pointer hover:underline" @click="qtyProduct = products.find(p => p.id === item.id); qtyValue = item.qty.toString(); qtyCartId = item.cart_id; qtyMode = 'edit'; showQtyModal = true;" x-text="formatQty(item.qty, item.price_unit)"></span>
-                                <button type="button" @click="updateQty(item.cart_id, item.qty + (item.price_unit === 'gram' ? 100 : 1))" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 font-bold flex items-center justify-center">+</button>
-                            </div>
+                            <!-- Quantity control / Remove free gift -->
+                            <template x-if="item.is_free_gift">
+                                <button type="button" @click="removeFreeGift(item.cart_id)" class="px-2.5 py-1 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 text-[11px] font-bold shrink-0">
+                                    Hapus
+                                </button>
+                            </template>
+                            <template x-if="!item.is_free_gift">
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <button type="button" @click="updateQty(item.cart_id, item.qty - (item.price_unit === 'gram' ? 100 : 1))" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 font-bold flex items-center justify-center">-</button>
+                                    <span class="font-bold text-xs text-slate-800 w-16 text-center whitespace-nowrap cursor-pointer hover:underline" @click="qtyProduct = products.find(p => p.id === item.id); qtyValue = item.qty.toString(); qtyCartId = item.cart_id; qtyMode = 'edit'; showQtyModal = true;" x-text="formatQty(item.qty, item.price_unit)"></span>
+                                    <button type="button" @click="updateQty(item.cart_id, item.qty + (item.price_unit === 'gram' ? 100 : 1))" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 font-bold flex items-center justify-center">+</button>
+                                </div>
+                            </template>
                         </div>
                     </template>
                 </div>
@@ -2165,6 +2461,30 @@
                                 <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Tagihan</span>
                                 <span class="text-2xl font-black text-emerald-800 mt-1" x-text="formatRupiah(total)"></span>
                             </div>
+
+                            <!-- Pengingat Hadiah Produk Gratis Belum Diklaim -->
+                            <template x-if="hasUnclaimedFreeGift">
+                                <div class="p-3.5 rounded-2xl border-2 border-amber-400 bg-amber-50 space-y-2">
+                                    <div class="text-xs font-black text-amber-900 uppercase tracking-wide">
+                                        Bonus Produk Gratis Belum Ditambahkan!
+                                    </div>
+                                    <template x-for="gp in eligibleFreeGiftPromos.filter(p => p.remainingQty > 0)" :key="'chk-gift-' + gp.id">
+                                        <div class="space-y-1.5">
+                                            <div class="text-[11px] font-bold text-amber-800" x-text="gp.name + ' — Sisa ' + gp.remainingQty + ' produk gratis:'"></div>
+                                            <template x-for="gprod in gp.giftProducts" :key="'chk-gbtn-' + gp.id + '-' + gprod.id">
+                                                <button type="button"
+                                                        @click="claimFreeGift(gp, gprod)"
+                                                        :disabled="gprod.available_stock <= 0"
+                                                        class="w-full py-2 px-3 rounded-xl text-xs font-extrabold border transition flex items-center justify-between gap-2"
+                                                        :class="gprod.available_stock > 0 ? 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700 cursor-pointer' : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'">
+                                                    <span class="truncate" x-text="'+ Tambahkan ' + gprod.name + ' (Gratis)'"></span>
+                                                    <span class="text-[10px] shrink-0" x-text="gprod.available_stock > 0 ? ('Stok: ' + formatStock(gprod.available_stock, gprod.price_unit)) : 'Habis'"></span>
+                                                </button>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                            </template>
 
                             <!-- B2B Tour Leader / Afiliasi Selector (Opsional) -->
                             <div class="bg-slate-50 dark:bg-dp-800 border border-slate-200 dark:border-dp-700 rounded-2xl p-3 flex flex-col gap-2">

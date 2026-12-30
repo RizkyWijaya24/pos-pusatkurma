@@ -172,10 +172,13 @@ class DashboardController extends Controller
             fn() => \App\Models\Category::select('id', 'name')->get()
         );
 
+        $freeGiftPromos = app(\App\Services\PromoService::class)->getActiveFreeGiftPromos('pos', $branchName);
+
         return [
-            'version'    => $version,
-            'products'   => $products,
-            'categories' => $categories,
+            'version'          => $version,
+            'products'         => $products,
+            'categories'       => $categories,
+            'free_gift_promos' => $freeGiftPromos,
         ];
     }
 
@@ -198,11 +201,12 @@ class DashboardController extends Controller
         $catalog = $this->getKasirCatalogPayload(auth()->user(), $request->query('category'));
 
         return response()->json([
-            'success'    => true,
-            'changed'    => true,
-            'version'    => $catalog['version'],
-            'products'   => $catalog['products'],
-            'categories' => $catalog['categories'],
+            'success'          => true,
+            'changed'          => true,
+            'version'          => $catalog['version'],
+            'products'         => $catalog['products'],
+            'categories'       => $catalog['categories'],
+            'free_gift_promos' => $catalog['free_gift_promos'],
         ]);
     }
 
@@ -212,6 +216,7 @@ class DashboardController extends Controller
         $products        = $catalog['products'];
         $categories      = $catalog['categories'];
         $productsVersion = $catalog['version'];
+        $freeGiftPromos  = $catalog['free_gift_promos'] ?? [];
 
 
         $todayStart = \Carbon\Carbon::today()->startOfDay();
@@ -331,7 +336,8 @@ class DashboardController extends Controller
             'productsVersion',
             'unpaidDpMapped',
             'extraDpCashToday',
-            'loyaltySettings'
+            'loyaltySettings',
+            'freeGiftPromos'
         ));
     }
 

@@ -36,11 +36,21 @@
             <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-semibold">
                 Tabel <code>promos</code> belum dibuat. Jalankan <code>php artisan migrate</code> di server/terminal terlebih dahulu.
             </div>
+        @elseif(isset($freeGiftReady) && !$freeGiftReady)
+            <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm font-semibold">
+                Upgrade promo <strong>Hadiah Produk Gratis (Min. Belanja)</strong> membutuhkan migrasi terbaru. Jalankan <code>php artisan migrate --force</code> di server/terminal (atau lewat menu Self-Repair) sebelum membuat promo tipe hadiah gratis.
+            </div>
         @endif
 
         @if(session('success'))
             <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-bold">
                 {{ session('success') }}
+            </div>
+        @endif
+
+        @if(session('error'))
+            <div class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-bold">
+                {{ session('error') }}
             </div>
         @endif
 
@@ -60,13 +70,13 @@
 
                 <div>
                     <label class="pm-label">Nama Promo *</label>
-                    <input type="text" name="name" required placeholder="Contoh: Promo Jumat Berkah / Buy 2 Get 1" class="pm-input">
+                    <input type="text" name="name" required placeholder="Contoh: Belanja 450rb Gratis Kurma / Buy 2 Get 1" class="pm-input">
                 </div>
 
                 <div class="pm-row-2">
                     <div>
                         <label class="pm-label">Mode Promo</label>
-                        <select x-model="promoKind" class="pm-input">
+                        <select x-model="promoKind" :disabled="discountType === 'free_gift'" class="pm-input">
                             <option value="auto">Otomatis (Tanpa Kode)</option>
                             <option value="coupon">Kode Kupon / Voucher</option>
                         </select>
@@ -81,21 +91,25 @@
                     </div>
                 </div>
 
-                <div x-show="promoKind === 'coupon'" style="display:none;">
+                <div x-show="promoKind === 'coupon' && discountType !== 'free_gift'" style="display:none;">
                     <label class="pm-label">Kode Kupon (Huruf/Angka tanpa spasi)</label>
                     <input type="text" name="code" placeholder="Contoh: BERKAH10" class="pm-input" style="text-transform:uppercase;">
                 </div>
 
                 <div class="pm-row-2">
                     <div>
-                        <label class="pm-label">Jenis Potongan</label>
-                        <select name="discount_type" x-model="discountType" class="pm-input">
-                            <option value="percent">Persentase (%)</option>
-                            <option value="fixed">Nominal (Rp)</option>
+                        <label class="pm-label">Jenis Promo</label>
+                        <select name="discount_type"
+                                x-model="discountType"
+                                @change="if (discountType === 'free_gift') { promoKind = 'auto'; targetType = 'product'; }"
+                                class="pm-input">
+                            <option value="percent">Diskon Persentase (%)</option>
+                            <option value="fixed">Diskon Nominal (Rp)</option>
                             <option value="buy_x_get_y">Beli X Gratis Y (Buy 2 Get 1)</option>
+                            <option value="free_gift">Hadiah Produk Gratis (Min. Belanja)</option>
                         </select>
                     </div>
-                    <div x-show="discountType !== 'buy_x_get_y'">
+                    <div x-show="discountType === 'percent' || discountType === 'fixed'">
                         <label class="pm-label" x-text="discountType === 'percent' ? 'Nilai Diskon (%)' : 'Potongan (Rp)'"></label>
                         <input type="number" name="discount_value" min="0" value="10" class="pm-input">
                     </div>
@@ -106,15 +120,28 @@
                         </div>
                         <div>
                             <label class="pm-label">Gratis (Y)</label>
-                            <input type="number" name="get_qty" min="1" value="1" class="pm-input">
+                            <input type="number" name="get_qty" min="1" value="1" :disabled="discountType !== 'buy_x_get_y'" class="pm-input">
                         </div>
                     </div>
+                    <div x-show="discountType === 'free_gift'" style="display:none;">
+                        <label class="pm-label">Jumlah Produk Gratis</label>
+                        <input type="number" name="get_qty" min="1" value="1" :disabled="discountType !== 'free_gift'" class="pm-input">
+                    </div>
+                </div>
+
+                <div x-show="discountType === 'free_gift'" style="display:none;" class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2">
+                    <div class="font-bold">Cara Kerja di Kasir POS:</div>
+                    <div>Saat total belanja pelanggan mencapai minimal belanja (misal <strong>Rp 450.000</strong>), kasir langsung mendapat <strong>notifikasi otomatis</strong> dan tombol 1 klik untuk menambahkan produk gratis ke keranjang (Rp 0, stok &amp; HPP tetap tercatat rapi).</div>
+                    <label class="flex items-center gap-2 cursor-pointer font-bold pt-1">
+                        <input type="checkbox" name="gift_allow_multiple" value="1">
+                        <span>Berlaku kelipatan (misal belanja 900rb dapat 2x hadiah)</span>
+                    </label>
                 </div>
 
                 <div class="pm-row-2">
                     <div>
-                        <label class="pm-label">Min. Belanja (Rp)</label>
-                        <input type="number" name="min_purchase" min="0" value="0" class="pm-input">
+                        <label class="pm-label" x-text="discountType === 'free_gift' ? 'Min. Belanja untuk Dapat Gratis (Rp) *' : 'Min. Belanja (Rp)'"></label>
+                        <input type="number" name="min_purchase" min="0" :placeholder="discountType === 'free_gift' ? 'Contoh: 450000' : '0'" value="0" class="pm-input">
                     </div>
                     <div>
                         <label class="pm-label">Cabang (Opsional)</label>
@@ -127,8 +154,8 @@
                     </div>
                 </div>
 
-                <div x-show="promoKind === 'auto'" class="space-y-2.5">
-                    <div class="pm-row-2">
+                <div x-show="promoKind === 'auto' || discountType === 'free_gift'" class="space-y-2.5">
+                    <div class="pm-row-2" x-show="discountType !== 'free_gift'">
                         <div>
                             <label class="pm-label">Target Produk</label>
                             <select name="target_type" x-model="targetType" class="pm-input">
@@ -147,14 +174,15 @@
                         </div>
                     </div>
 
-                    <div x-show="targetType === 'product'" style="display:none;" class="space-y-2">
+                    <div x-show="targetType === 'product' || discountType === 'free_gift'" style="display:none;" class="space-y-2">
+                        <label class="pm-label" x-text="discountType === 'free_gift' ? 'Pilih Produk Hadiah Gratis * (bisa pilih 1 atau beberapa opsi)' : 'Pilih Produk Target'"></label>
                         <input type="text" x-model="prodSearch" placeholder="Cari produk..." class="pm-input">
-                        <div style="max-height:170px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:10px;padding:8px;background:#f8fafc;">
+                        <div style="max-height:190px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:10px;padding:8px;background:#f8fafc;">
                             @foreach($products as $p)
                                 <label class="flex items-center gap-2 py-1 text-xs font-semibold text-slate-700 cursor-pointer"
                                        x-show="prodSearch === '' || '{{ strtolower(addslashes($p->name)) }}'.includes(prodSearch.toLowerCase())">
                                     <input type="checkbox" name="product_ids[]" value="{{ $p->id }}">
-                                    <span>{{ $p->name }} <span class="text-slate-400">({{ $p->price_unit }})</span></span>
+                                    <span>{{ $p->name }} <span class="text-slate-400">(Rp {{ number_format($p->selling_price, 0, ',', '.') }} / {{ $p->price_unit }})</span></span>
                                 </label>
                             @endforeach
                         </div>
@@ -199,8 +227,13 @@
                                 <div>
                                     <div class="flex items-center gap-2 flex-wrap">
                                         <strong class="text-sm text-slate-900">{{ $pr->name }}</strong>
-                                        <span class="pm-badge" style="background:#d1fae5;color:#065f46;">{{ $pr->getBadgeLabel() }}</span>
-                                        @if($pr->code)
+                                        <span class="pm-badge" style="{{ $pr->discount_type === 'free_gift' ? 'background:#fef3c7;color:#92400e;' : 'background:#d1fae5;color:#065f46;' }}">{{ $pr->getBadgeLabel() }}</span>
+                                        @if($pr->discount_type === 'free_gift')
+                                            <span class="pm-badge" style="background:#dcfce7;color:#166534;">Hadiah Gratis POS</span>
+                                            @if($pr->gift_allow_multiple)
+                                                <span class="pm-badge" style="background:#ede9fe;color:#5b21b6;">Kelipatan</span>
+                                            @endif
+                                        @elseif($pr->code)
                                             <span class="pm-badge" style="background:#fef3c7;color:#92400e;">Kode: {{ $pr->code }}</span>
                                         @else
                                             <span class="pm-badge" style="background:#e0f2fe;color:#075985;">Otomatis</span>
@@ -208,7 +241,12 @@
                                     </div>
                                     <div class="text-xs text-slate-500 mt-1">
                                         Channel: <strong>{{ strtoupper($pr->scope) }}</strong>
-                                        &middot; Target: <strong>{{ $pr->target_type === 'product' ? ($pr->products->count() . ' produk') : ($pr->target_category ?: 'Semua') }}</strong>
+                                        @if($pr->discount_type === 'free_gift')
+                                            &middot; Hadiah: <strong>{{ $pr->products->pluck('name')->take(3)->join(', ') }}{{ $pr->products->count() > 3 ? ' (+' . ($pr->products->count() - 3) . ' lainnya)' : '' }}</strong>
+                                            &middot; Diklaim: <strong>{{ $pr->used_count }}x</strong>
+                                        @else
+                                            &middot; Target: <strong>{{ $pr->target_type === 'product' ? ($pr->products->count() . ' produk') : ($pr->target_category ?: 'Semua') }}</strong>
+                                        @endif
                                         @if($pr->branch) &middot; Cabang: <strong>{{ $pr->branch }}</strong> @endif
                                         @if($pr->code) &middot; Dipakai: <strong>{{ $pr->used_count }}x</strong> @endif
                                     </div>
