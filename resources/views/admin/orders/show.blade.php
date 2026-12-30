@@ -336,11 +336,16 @@
                                     </td>
                                     <td class="px-4 py-3.5 text-right">
                                         <div x-show="!editingPrices">
-                                            <span class="font-semibold text-slate-600 dark:text-purple-300">Rp {{ number_format($item->price, 0, ',', '.') }}</span>
-                                            @if($priceDiff < 0)
-                                                <div style="font-size:11px;" class="font-bold text-emerald-600">Lebih murah Rp {{ number_format(abs($priceDiff), 0, ',', '.') }}</div>
-                                            @elseif($priceDiff > 0)
-                                                <div style="font-size:11px;" class="font-bold text-amber-600">Lebih mahal +Rp {{ number_format($priceDiff, 0, ',', '.') }}</div>
+                                            @if((int) $item->price === 0)
+                                                <span class="font-extrabold text-emerald-700">Rp 0</span>
+                                                <div style="font-size:11px;" class="font-bold text-emerald-600">GRATIS PROMO</div>
+                                            @else
+                                                <span class="font-semibold text-slate-600 dark:text-purple-300">Rp {{ number_format($item->price, 0, ',', '.') }}</span>
+                                                @if($priceDiff < 0)
+                                                    <div style="font-size:11px;" class="font-bold text-emerald-600">Lebih murah Rp {{ number_format(abs($priceDiff), 0, ',', '.') }}</div>
+                                                @elseif($priceDiff > 0)
+                                                    <div style="font-size:11px;" class="font-bold text-amber-600">Lebih mahal +Rp {{ number_format($priceDiff, 0, ',', '.') }}</div>
+                                                @endif
                                             @endif
                                         </div>
                                         <div x-show="editingPrices" style="display:none;" class="flex flex-col items-end gap-1">

@@ -427,8 +427,9 @@ class CatalogController extends Controller
     {
         $branches = $this->resolvePublicBranches();
         $whatsappNumber = $this->normalizeWhatsappNumber(Setting::get('shop_whatsapp', '6281234567890'));
+        $freeGiftPromos = app(\App\Services\PromoService::class)->getActiveFreeGiftPromos('shop');
 
-        return view('shop.checkout', compact('branches', 'whatsappNumber'));
+        return view('shop.checkout', compact('branches', 'whatsappNumber', 'freeGiftPromos'));
     }
 
     /**
@@ -468,9 +469,15 @@ class CatalogController extends Controller
             'items' => 'required|array|min:1|max:50',
             'items.*.id' => 'required|integer',
             'items.*.qty' => 'required|numeric|min:1|max:100000',
+            'gift_items' => 'nullable|array|max:20',
+            'gift_items.*.id' => 'required|integer',
+            'gift_items.*.qty' => 'required|numeric|min:1|max:100000',
+            'gift_items.*.gift_promo_id' => 'required|integer',
         ]);
 
-        $productIds = collect($validated['items'])->pluck('id')->unique()->values()->all();
+        $productIds = collect($validated['items'])->pluck('id')
+            ->merge(collect($validated['gift_items'] ?? [])->pluck('id'))
+            ->unique()->values()->all();
         $products = Product::whereIn('id', $productIds)
             ->where('is_active', true)
             ->get()
@@ -521,6 +528,36 @@ class CatalogController extends Controller
                 throw new \RuntimeException('Tidak ada item valid.');
             }
 
+            // Validasi & tambahkan hadiah produk gratis (free_gift) jika memenuhi syarat minimal belanja
+            $appliedGiftPromoIds = [];
+            $rawGifts = collect($validated['gift_items'] ?? [])->map(fn ($g) => [
+                'id' => (int) $g['id'],
+                'qty' => (float) $g['qty'],
+                'is_free_gift' => true,
+                'gift_promo_id' => (int) $g['gift_promo_id'],
+            ])->values()->all();
+
+            if (!empty($rawGifts)) {
+                try {
+                    $appliedGiftPromoIds = $promoService->validateFreeGiftItems($rawGifts, $subtotal, 'shop');
+                    foreach ($rawGifts as $gRow) {
+                        $gProd = $products->get($gRow['id']);
+                        if (!$gProd) {
+                            continue;
+                        }
+                        $orderItemsData[] = [
+                            'product_id' => $gProd->id,
+                            'qty' => $gRow['qty'],
+                            'price' => 0,
+                            'subtotal' => 0,
+                        ];
+                    }
+                } catch (\RuntimeException) {
+                    // Jika hadiah tidak memenuhi syarat di server, abaikan hadiah tanpa memblokir pesanan customer
+                    $appliedGiftPromoIds = [];
+                }
+            }
+
             $couponDiscount = 0;
             $appliedCouponCode = null;
             if (!empty($validated['promo_code'])) {
@@ -569,6 +606,9 @@ class CatalogController extends Controller
 
             if ($appliedCouponCode) {
                 $promoService->incrementUsageByCode($appliedCouponCode);
+            }
+            if (!empty($appliedGiftPromoIds)) {
+                $promoService->incrementUsageByIds($appliedGiftPromoIds);
             }
 
             return $order;

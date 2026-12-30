@@ -257,10 +257,21 @@ class OrderController extends Controller
     {
         $products = \App\Models\Product::where('is_active', true)
             ->orderBy('name')
-            ->get(['id', 'sku', 'name', 'selling_price', 'price_unit', 'price_tiers']);
+            ->get(['id', 'sku', 'name', 'category', 'selling_price', 'price_unit', 'price_tiers']);
         $locations = StockLocation::active()->orderBy('name')->get(['id', 'name', 'type']);
 
-        return view('admin.orders.create', compact('products', 'locations'));
+        $promoService = app(\App\Services\PromoService::class);
+        $activeAutoPromos = $promoService->getActiveAutoPromos('shop');
+        $freeGiftPromos = $promoService->getActiveFreeGiftPromos('shop');
+        $productPromos = [];
+        foreach ($products as $p) {
+            $resolved = $promoService->resolveProductPromo($p, $activeAutoPromos, false);
+            if ($resolved) {
+                $productPromos[(int) $p->id] = $resolved;
+            }
+        }
+
+        return view('admin.orders.create', compact('products', 'locations', 'freeGiftPromos', 'productPromos'));
     }
 
     /**
@@ -282,12 +293,15 @@ class OrderController extends Controller
             'items.*.product_id' => 'required|integer|exists:products,id',
             'items.*.qty' => 'required|numeric|min:1|max:100000',
             'items.*.unit_price' => 'nullable|integer|min:0|max:1000000000',
+            'items.*.is_free_gift' => 'nullable|boolean',
+            'items.*.gift_promo_id' => 'nullable|integer',
         ]);
 
         $productIds = collect($validated['items'])->pluck('product_id')->unique()->values()->all();
         $products = \App\Models\Product::whereIn('id', $productIds)->get()->keyBy('id');
+        $claimedGiftPromoIds = [];
 
-        $order = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $products) {
+        $order = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $products, &$claimedGiftPromoIds) {
             $subtotal = 0;
             $orderItemsData = [];
 
@@ -297,8 +311,16 @@ class OrderController extends Controller
                     continue;
                 }
                 $qty = (float) $row['qty'];
-                $hasCustomPrice = array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '';
-                $unitPrice = $hasCustomPrice ? (int) $row['unit_price'] : (int) $product->getPriceForQuantity($qty);
+                $isFreeGift = !empty($row['is_free_gift']);
+                if ($isFreeGift) {
+                    $unitPrice = 0;
+                    if (!empty($row['gift_promo_id'])) {
+                        $claimedGiftPromoIds[] = (int) $row['gift_promo_id'];
+                    }
+                } else {
+                    $hasCustomPrice = array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '';
+                    $unitPrice = $hasCustomPrice ? (int) $row['unit_price'] : (int) $product->getPriceForQuantity($qty);
+                }
                 $lineTotal = (int) round($unitPrice * $qty);
                 $subtotal += $lineTotal;
 
@@ -347,6 +369,10 @@ class OrderController extends Controller
             return $order;
         });
 
+        if (!empty($claimedGiftPromoIds)) {
+            app(\App\Services\PromoService::class)->incrementUsageByIds($claimedGiftPromoIds);
+        }
+
         return redirect()->route('admin.orders.show', $order)
             ->with('success', 'Pesanan online ' . $order->order_code . ' berhasil ditambahkan.');
     }
@@ -364,7 +390,7 @@ class OrderController extends Controller
             ->where('is_active', true)
             ->when(!empty($existingProductIds), fn ($q) => $q->orWhereIn('id', $existingProductIds))
             ->orderBy('name')
-            ->get(['id', 'sku', 'name', 'selling_price', 'price_unit', 'price_tiers']);
+            ->get(['id', 'sku', 'name', 'category', 'selling_price', 'price_unit', 'price_tiers']);
 
         $locations = StockLocation::active()->orderBy('name')->get(['id', 'name', 'type']);
 
@@ -373,7 +399,18 @@ class OrderController extends Controller
             ? $activeLocationId
             : $locations->first()?->id;
 
-        return view('admin.orders.edit', compact('order', 'products', 'locations', 'defaultLocationId', 'activeLocationId'));
+        $promoService = app(\App\Services\PromoService::class);
+        $activeAutoPromos = $promoService->getActiveAutoPromos('shop');
+        $freeGiftPromos = $promoService->getActiveFreeGiftPromos('shop');
+        $productPromos = [];
+        foreach ($products as $p) {
+            $resolved = $promoService->resolveProductPromo($p, $activeAutoPromos, false);
+            if ($resolved) {
+                $productPromos[(int) $p->id] = $resolved;
+            }
+        }
+
+        return view('admin.orders.edit', compact('order', 'products', 'locations', 'defaultLocationId', 'activeLocationId', 'freeGiftPromos', 'productPromos'));
     }
 
     /**
@@ -396,6 +433,8 @@ class OrderController extends Controller
             'items.*.product_id' => 'required|integer|exists:products,id',
             'items.*.qty' => 'required|numeric|min:1|max:100000',
             'items.*.unit_price' => 'nullable|integer|min:0|max:1000000000',
+            'items.*.is_free_gift' => 'nullable|boolean',
+            'items.*.gift_promo_id' => 'nullable|integer',
         ]);
 
         $productIds = collect($validated['items'])->pluck('product_id')->unique()->values()->all();
@@ -413,8 +452,13 @@ class OrderController extends Controller
                     continue;
                 }
                 $qty = (float) $row['qty'];
-                $hasCustomPrice = array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '';
-                $unitPrice = $hasCustomPrice ? (int) $row['unit_price'] : (int) $product->getPriceForQuantity($qty);
+                $isFreeGift = !empty($row['is_free_gift']);
+                if ($isFreeGift) {
+                    $unitPrice = 0;
+                } else {
+                    $hasCustomPrice = array_key_exists('unit_price', $row) && $row['unit_price'] !== null && $row['unit_price'] !== '';
+                    $unitPrice = $hasCustomPrice ? (int) $row['unit_price'] : (int) $product->getPriceForQuantity($qty);
+                }
                 $lineTotal = (int) round($unitPrice * $qty);
                 $subtotal += $lineTotal;
 

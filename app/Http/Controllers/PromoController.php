@@ -45,6 +45,7 @@ class PromoController extends Controller
             if ($validated['data']['target_type'] === 'product') {
                 $promo->products()->sync($validated['product_ids']);
             }
+            \App\Support\PosCache::flushProducts();
         } catch (QueryException $e) {
             return $this->handlePromoQueryException($e, 'menyimpan');
         }
@@ -60,6 +61,7 @@ class PromoController extends Controller
         try {
             $promo->update($validated['data']);
             $promo->products()->sync($validated['data']['target_type'] === 'product' ? $validated['product_ids'] : []);
+            \App\Support\PosCache::flushProducts();
         } catch (QueryException $e) {
             return $this->handlePromoQueryException($e, 'memperbarui');
         }

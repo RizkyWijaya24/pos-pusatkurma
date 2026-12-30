@@ -116,6 +116,39 @@
             text-decoration: underline; cursor: pointer; padding: 0 2px;
         }
         .aoc-price-reset:hover { color: #0f172a; }
+        .aoc-promo-tag {
+            display: inline-block; margin-top: 3px; padding: 1.5px 6px; border-radius: 999px;
+            background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 800;
+        }
+        .aoc-gift-nudge {
+            margin-bottom: 12px; padding: 10px 12px; border-radius: 12px;
+            background: #fffbeb; border: 1px solid #fde68a; font-size: 12px; color: #78350f;
+        }
+        .aoc-gift-bar { width: 100%; height: 6px; background: #fde68a; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+        .aoc-gift-bar > div { height: 100%; background: #d97706; border-radius: 999px; }
+        .aoc-gift-box {
+            margin-bottom: 12px; padding: 12px; border-radius: 14px;
+            background: #ecfdf5; border: 2px solid #34d399; display: flex; flex-direction: column; gap: 8px;
+        }
+        .aoc-gift-pill {
+            display: inline-block; padding: 2px 8px; border-radius: 999px;
+            background: #065f46; color: #fff; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
+        }
+        .aoc-gift-btn {
+            width: 100%; text-align: left; padding: 8px 11px; border: none; border-radius: 10px;
+            background: #047857; color: #fff; font-size: 12px; font-weight: 800; cursor: pointer;
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        }
+        .aoc-gift-btn:hover { background: #065f46; }
+        .aoc-cart-item--gift { background: #ecfdf5 !important; border-color: #6ee7b7 !important; }
+        .aoc-auto-promo-bar {
+            margin-bottom: 10px; padding: 9px 11px; border-radius: 11px;
+            background: #fffbeb; border: 1px solid #fcd34d; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #78350f;
+        }
+        .aoc-auto-promo-apply {
+            border: none; border-radius: 8px; padding: 5px 10px; background: #d97706; color: #fff;
+            font-size: 11px; font-weight: 800; cursor: pointer; white-space: nowrap;
+        }
         .aoc-summary { border-top: 1px solid #e2e8f0; margin-top: 14px; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
         .aoc-summary-row { display: flex; justify-content: space-between; color: #475569; }
         .dark .aoc-summary-row { color: #cbd5e1; }
@@ -149,6 +182,7 @@
     </style>
 
     @php
+        $productPromosMap = $productPromos ?? [];
         $catalogPayload = $products->map(fn ($p) => [
             'id' => (int) $p->id,
             'sku' => (string) ($p->sku ?? ''),
@@ -156,6 +190,7 @@
             'selling_price' => (int) $p->selling_price,
             'price_unit' => (string) $p->price_unit,
             'price_tiers' => $p->price_tiers ?: [],
+            'promo' => $productPromosMap[(int) $p->id] ?? null,
         ])->values();
 
         $existingItemsPayload = $order->orderItems->map(fn ($it) => [
@@ -166,6 +201,8 @@
             'price_tiers' => ($it->product && $it->product->price_tiers) ? $it->product->price_tiers : [],
             'qty' => (float) $it->qty,
             'unit_price' => (int) $it->price,
+            'is_free_gift' => (int) $it->price === 0,
+            'gift_promo_id' => null,
         ])->values();
 
         $initialDiscount = (int) ($order->coupon_discount ?? 0) + (int) ($order->referral_discount ?? 0);
@@ -274,6 +311,7 @@
                                 <div style="min-width:0;flex:1;">
                                     <div class="aoc-prod-name" x-text="p.name"></div>
                                     <div class="aoc-prod-meta" x-text="(p.sku || '-') + ' · ' + formatRp(p.selling_price) + '/' + p.price_unit"></div>
+                                    <span class="aoc-promo-tag" x-show="p.promo" x-text="p.promo ? p.promo.badge : ''"></span>
                                 </div>
                                 <span class="aoc-plus">+</span>
                             </button>
@@ -285,16 +323,69 @@
             <div class="aoc-card aoc-card--sticky">
                 <h3 class="aoc-title">Daftar Pesanan (<span x-text="items.length"></span>)</h3>
 
+                <!-- Progress menuju promo Hadiah Produk Gratis -->
+                <template x-if="upcomingFreeGiftPromo && eligibleFreeGiftPromos.length === 0">
+                    <div class="aoc-gift-nudge">
+                        <div style="display:flex;justify-content:space-between;font-weight:800;">
+                            <span x-text="'Tambah ' + formatRp(upcomingFreeGiftPromo.remainingAmount) + ' lagi!'"></span>
+                            <span x-text="upcomingFreeGiftPromo.progressPct + '%'"></span>
+                        </div>
+                        <div style="margin-top:2px;"
+                             x-text="'Gratis ' + upcomingFreeGiftPromo.promo.gift_qty + ' ' + ((upcomingFreeGiftPromo.promo.gift_products[0] && upcomingFreeGiftPromo.promo.gift_products[0].name) || 'produk') + ' (' + upcomingFreeGiftPromo.promo.name + ')'"></div>
+                        <div class="aoc-gift-bar"><div :style="'width:' + upcomingFreeGiftPromo.progressPct + '%'"></div></div>
+                    </div>
+                </template>
+
+                <!-- Banner Hadiah Produk Gratis Terbuka -->
+                <template x-for="gp in eligibleFreeGiftPromos" :key="'ord-gift-' + gp.id">
+                    <div class="aoc-gift-box">
+                        <div>
+                            <span class="aoc-gift-pill">Hadiah Gratis Terbuka</span>
+                            <div style="font-size:12.5px;font-weight:800;color:#022c22;margin-top:4px;" x-text="gp.name"></div>
+                            <div style="font-size:11.5px;color:#065f46;font-weight:600;"
+                                 x-text="gp.remainingQty > 0 ? ('Berhak ambil ' + gp.remainingQty + ' produk gratis lagi (kuota ' + gp.maxQty + ').') : ('Hadiah gratis (' + gp.maxQty + ') sudah masuk pesanan.')"></div>
+                        </div>
+                        <template x-if="gp.remainingQty > 0">
+                            <div style="display:flex;flex-direction:column;gap:6px;">
+                                <template x-for="gprod in gp.gift_products" :key="'ord-gbtn-' + gp.id + '-' + gprod.id">
+                                    <button type="button" @click="claimFreeGift(gp, gprod)" class="aoc-gift-btn">
+                                        <span x-text="'+ Gratis ' + gprod.name"></span>
+                                        <span style="font-size:10.5px;opacity:.9;" x-text="'Rp 0 / ' + gprod.price_unit"></span>
+                                    </button>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+
+                <!-- Rekomendasi Potongan Promo Otomatis -->
+                <template x-if="autoPromoDiscount > 0">
+                    <div class="aoc-auto-promo-bar">
+                        <div>
+                            <strong>Promo Otomatis:</strong>
+                            <span x-text="formatRp(autoPromoDiscount)"></span>
+                        </div>
+                        <button type="button" @click="discount = autoPromoDiscount" class="aoc-auto-promo-apply">
+                            Terapkan ke Diskon
+                        </button>
+                    </div>
+                </template>
+
                 <div x-show="items.length === 0" style="padding:32px 12px;text-align:center;font-size:13px;color:#94a3b8;">
                     Belum ada produk di dalam pesanan. Klik produk di sebelah kiri.
                 </div>
 
                 <div class="aoc-cart-list" x-show="items.length > 0">
-                    <template x-for="(item, idx) in items" :key="item.product_id + '-' + idx">
-                        <div class="aoc-cart-item">
+                    <template x-for="(item, idx) in items" :key="item.uid">
+                        <div class="aoc-cart-item" :class="{ 'aoc-cart-item--gift': item.is_free_gift }">
                             <input type="hidden" :name="'items[' + idx + '][product_id]'" :value="item.product_id">
+                            <input type="hidden" :name="'items[' + idx + '][is_free_gift]'" :value="item.is_free_gift ? 1 : 0">
+                            <input type="hidden" :name="'items[' + idx + '][gift_promo_id]'" :value="item.gift_promo_id || ''">
                             <div class="aoc-cart-top">
-                                <div class="aoc-prod-name" style="white-space:normal;" x-text="item.name"></div>
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+                                    <span x-show="item.is_free_gift" class="aoc-gift-pill">GRATIS</span>
+                                    <div class="aoc-prod-name" style="white-space:normal;" x-text="item.name"></div>
+                                </div>
                                 <button type="button" @click="removeItem(idx)" style="border:none;background:none;color:#e11d48;font-size:12px;font-weight:700;cursor:pointer;flex-shrink:0;">Hapus</button>
                             </div>
                             <div class="aoc-cart-controls">
@@ -313,13 +404,14 @@
                                     <label class="aoc-mini-label" x-text="'Harga / ' + item.price_unit"></label>
                                     <div class="aoc-price-wrap"
                                          :class="{
-                                             'aoc-price-wrap--cheaper': getPriceDiff(item) < 0,
-                                             'aoc-price-wrap--higher': getPriceDiff(item) > 0
+                                             'aoc-price-wrap--cheaper': !item.is_free_gift && getPriceDiff(item) < 0,
+                                             'aoc-price-wrap--higher': !item.is_free_gift && getPriceDiff(item) > 0
                                          }">
                                         <span class="aoc-price-prefix">Rp</span>
                                         <input type="number" min="0" step="1"
                                                :name="'items[' + idx + '][unit_price]'"
                                                x-model="item.unit_price"
+                                               :readonly="item.is_free_gift"
                                                @input="onPriceChange(item)"
                                                class="aoc-price-input">
                                     </div>
@@ -327,19 +419,22 @@
                             </div>
                             <div class="aoc-cart-bottom">
                                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
-                                    <template x-if="getPriceDiff(item) < 0">
+                                    <template x-if="item.is_free_gift">
+                                        <span class="aoc-price-badge aoc-price-badge--cheaper">Hadiah Promo (Rp 0)</span>
+                                    </template>
+                                    <template x-if="!item.is_free_gift && getPriceDiff(item) < 0">
                                         <span class="aoc-price-badge aoc-price-badge--cheaper"
                                               x-text="'Lebih murah ' + formatRp(Math.abs(getPriceDiff(item)))"></span>
                                     </template>
-                                    <template x-if="getPriceDiff(item) > 0">
+                                    <template x-if="!item.is_free_gift && getPriceDiff(item) > 0">
                                         <span class="aoc-price-badge aoc-price-badge--higher"
                                               x-text="'Lebih mahal +' + formatRp(getPriceDiff(item))"></span>
                                     </template>
-                                    <template x-if="getPriceDiff(item) === 0">
+                                    <template x-if="!item.is_free_gift && getPriceDiff(item) === 0">
                                         <span style="font-size:11px;color:#64748b;" x-text="'Harga normal'"></span>
                                     </template>
                                     <button type="button"
-                                            x-show="getPriceDiff(item) !== 0"
+                                            x-show="!item.is_free_gift && getPriceDiff(item) !== 0"
                                             @click="resetItemPrice(item)"
                                             class="aoc-price-reset">Reset</button>
                                 </div>
@@ -388,9 +483,12 @@
             const products = @js($catalogPayload);
             const existingItems = @js($existingItemsPayload);
             const oldItems = @js(array_values(old('items', [])));
+            const freeGiftPromos = @js($freeGiftPromos ?? []);
 
             return {
                 products,
+                freeGiftPromos,
+                uidSeq: 1,
                 search: '',
                 shippingCost: @js((int) old('shipping_cost', $order->shipping_cost)),
                 discount: @js((int) old('discount', $initialDiscount)),
@@ -407,25 +505,32 @@
                         const priceTiers = p ? p.price_tiers : (it.price_tiers || []);
                         const qty = Math.max(1, Number(it.qty) || (priceUnit === 'gram' ? 500 : 1));
                         const defaultPrice = this.getTierPrice({ selling_price: sellingPrice, price_tiers: priceTiers, qty });
-                        const customPrice = (it.unit_price !== undefined && it.unit_price !== null && it.unit_price !== '')
-                            ? Math.max(0, parseInt(it.unit_price, 10) || 0)
-                            : defaultPrice;
+                        const isFreeGift = Boolean(it.is_free_gift && Number(it.is_free_gift) !== 0) || (Number(it.unit_price) === 0 && defaultPrice > 0);
+                        const customPrice = isFreeGift
+                            ? 0
+                            : ((it.unit_price !== undefined && it.unit_price !== null && it.unit_price !== '')
+                                ? Math.max(0, parseInt(it.unit_price, 10) || 0)
+                                : defaultPrice);
 
                         this.items.push({
+                            uid: 'it_' + (this.uidSeq++),
                             product_id: p ? p.id : Number(it.product_id),
                             name: p ? p.name : (it.name || ('Produk #' + it.product_id)),
                             price_unit: priceUnit,
                             selling_price: sellingPrice,
                             price_tiers: priceTiers,
+                            promo: p ? (p.promo || null) : null,
                             qty,
                             unit_price: customPrice,
-                            is_custom_price: customPrice !== defaultPrice,
+                            is_custom_price: !isFreeGift && (customPrice !== defaultPrice),
+                            is_free_gift: isFreeGift,
+                            gift_promo_id: it.gift_promo_id ? Number(it.gift_promo_id) : null,
                         });
                     });
                 },
 
                 addProduct(p) {
-                    const existing = this.items.find(i => Number(i.product_id) === Number(p.id));
+                    const existing = this.items.find(i => !i.is_free_gift && Number(i.product_id) === Number(p.id));
                     const step = p.price_unit === 'gram' ? 500 : 1;
                     if (existing) {
                         existing.qty = Number(existing.qty) + step;
@@ -434,18 +539,110 @@
                         }
                     } else {
                         const newItem = {
+                            uid: 'it_' + (this.uidSeq++),
                             product_id: p.id,
                             name: p.name,
                             price_unit: p.price_unit,
                             selling_price: p.selling_price,
                             price_tiers: p.price_tiers,
+                            promo: p.promo || null,
                             qty: step,
                             unit_price: p.selling_price,
                             is_custom_price: false,
+                            is_free_gift: false,
+                            gift_promo_id: null,
                         };
                         newItem.unit_price = this.getTierPrice(newItem);
                         this.items.push(newItem);
                     }
+                },
+
+                getMaxGiftQty(promo) {
+                    const minPurchase = parseInt(promo.min_purchase || 0, 10);
+                    if (this.subtotal < minPurchase) return 0;
+                    const baseQty = Math.max(1, parseInt(promo.gift_qty || 1, 10));
+                    if (promo.allow_multiple && minPurchase > 0) {
+                        return Math.floor(this.subtotal / minPurchase) * baseQty;
+                    }
+                    return baseQty;
+                },
+
+                getClaimedGiftQty(promo) {
+                    const giftIds = new Set((promo.gift_products || []).map(g => Number(g.id)));
+                    return this.items
+                        .filter(i => i.is_free_gift && (Number(i.gift_promo_id) === Number(promo.id) || (!i.gift_promo_id && giftIds.has(Number(i.product_id)))))
+                        .reduce((sum, i) => sum + (parseFloat(i.qty) || 0), 0);
+                },
+
+                get eligibleFreeGiftPromos() {
+                    return (this.freeGiftPromos || []).map(promo => {
+                        const maxQty = this.getMaxGiftQty(promo);
+                        if (maxQty <= 0) return null;
+                        const claimedQty = this.getClaimedGiftQty(promo);
+                        return {
+                            ...promo,
+                            maxQty,
+                            claimedQty,
+                            remainingQty: Math.max(0, maxQty - claimedQty),
+                        };
+                    }).filter(Boolean);
+                },
+
+                get upcomingFreeGiftPromo() {
+                    if (this.subtotal <= 0) return null;
+                    const next = (this.freeGiftPromos || []).find(p => parseInt(p.min_purchase || 0, 10) > this.subtotal);
+                    if (!next) return null;
+                    const target = Math.max(1, parseInt(next.min_purchase || 0, 10));
+                    return {
+                        promo: next,
+                        remainingAmount: Math.max(0, target - this.subtotal),
+                        progressPct: Math.min(100, Math.round((this.subtotal / target) * 100)),
+                    };
+                },
+
+                claimFreeGift(promo, gprod) {
+                    const remaining = Math.max(0, this.getMaxGiftQty(promo) - this.getClaimedGiftQty(promo));
+                    if (remaining <= 0) return;
+                    const existing = this.items.find(i => i.is_free_gift && Number(i.gift_promo_id) === Number(promo.id) && Number(i.product_id) === Number(gprod.id));
+                    if (existing) {
+                        existing.qty = (parseFloat(existing.qty) || 0) + remaining;
+                    } else {
+                        this.items.push({
+                            uid: 'gift_' + (this.uidSeq++),
+                            product_id: Number(gprod.id),
+                            name: gprod.name,
+                            price_unit: gprod.price_unit || 'pcs',
+                            selling_price: gprod.normal_price || 0,
+                            price_tiers: [],
+                            promo: null,
+                            qty: remaining,
+                            unit_price: 0,
+                            is_custom_price: false,
+                            is_free_gift: true,
+                            gift_promo_id: Number(promo.id),
+                        });
+                    }
+                },
+
+                get autoPromoDiscount() {
+                    return this.items.reduce((sum, item) => {
+                        if (item.is_free_gift || !item.promo) return sum;
+                        const qty = parseFloat(item.qty) || 0;
+                        const unitPrice = this.getUnitPrice(item);
+                        if (qty <= 0 || unitPrice <= 0) return sum;
+                        const pr = item.promo;
+                        if (pr.discount_type === 'buy_x_get_y') {
+                            const buy = Math.max(1, parseInt(pr.buy_qty || 2, 10));
+                            const get = Math.max(1, parseInt(pr.get_qty || 1, 10));
+                            return sum + Math.floor(qty / (buy + get)) * get * unitPrice;
+                        }
+                        if (pr.discount_type === 'percent') {
+                            let perUnit = Math.round(unitPrice * (parseInt(pr.discount_value || 0, 10) / 100));
+                            if (pr.max_discount) perUnit = Math.min(perUnit, parseInt(pr.max_discount, 10));
+                            return sum + Math.round(Math.min(perUnit, unitPrice) * qty);
+                        }
+                        return sum + Math.round(Math.min(parseInt(pr.discount_value || 0, 10), unitPrice) * qty);
+                    }, 0);
                 },
 
                 removeItem(idx) {
@@ -469,18 +666,20 @@
                 },
 
                 getUnitPrice(item) {
+                    if (item && item.is_free_gift) return 0;
                     const val = parseInt(item.unit_price, 10);
                     if (!Number.isNaN(val) && val >= 0) return val;
                     return this.getTierPrice(item);
                 },
 
                 onQtyChange(item) {
-                    if (!item.is_custom_price) {
+                    if (!item.is_free_gift && !item.is_custom_price) {
                         item.unit_price = this.getTierPrice(item);
                     }
                 },
 
                 onPriceChange(item) {
+                    if (item.is_free_gift) return;
                     const parsed = Math.max(0, parseInt(item.unit_price, 10) || 0);
                     item.is_custom_price = (parsed !== this.getTierPrice(item));
                 },

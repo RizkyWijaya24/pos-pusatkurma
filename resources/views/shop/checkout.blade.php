@@ -68,7 +68,7 @@
 @endpush
 
 @section('content')
-<script type="application/json" id="checkout-config">{!! json_encode(['whatsapp' => $whatsappNumber, 'branches' => $branches], JSON_UNESCAPED_UNICODE) !!}</script>
+<script type="application/json" id="checkout-config">{!! json_encode(['whatsapp' => $whatsappNumber, 'branches' => $branches, 'freeGiftPromos' => $freeGiftPromos ?? []], JSON_UNESCAPED_UNICODE) !!}</script>
 
 <div class="co-wrap" x-data="checkoutForm()">
     <div class="co-head">
@@ -184,6 +184,43 @@
                     <strong x-text="'Rp ' + formatNumber(finalSubtotal)"></strong>
                 </div>
 
+                {{-- Progress menuju Hadiah Produk Gratis --}}
+                <template x-if="upcomingFreeGiftPromo && eligibleFreeGiftPromos.length === 0">
+                    <div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;font-size:12.5px;color:#78350f;">
+                        <div style="display:flex;justify-content:space-between;font-weight:700;">
+                            <span x-text="'Tambah belanja Rp ' + formatNumber(upcomingFreeGiftPromo.remainingAmount) + ' lagi!'"></span>
+                            <span x-text="upcomingFreeGiftPromo.progressPct + '%'"></span>
+                        </div>
+                        <div style="font-size:12px;margin-top:2px;"
+                             x-text="'Dapatkan Gratis ' + upcomingFreeGiftPromo.promo.gift_qty + ' ' + ((upcomingFreeGiftPromo.promo.gift_products[0] && upcomingFreeGiftPromo.promo.gift_products[0].name) || 'produk') + ' (' + upcomingFreeGiftPromo.promo.name + ')'"></div>
+                        <div style="width:100%;height:6px;background:#fde68a;border-radius:99px;overflow:hidden;margin-top:6px;">
+                            <div style="height:100%;background:#d97706;border-radius:99px;" :style="'width:' + upcomingFreeGiftPromo.progressPct + '%'"></div>
+                        </div>
+                    </div>
+                </template>
+
+                {{-- Banner Hadiah Produk Gratis Aktif --}}
+                <template x-for="gp in eligibleFreeGiftPromos" :key="'co-gift-' + gp.id">
+                    <div style="margin-top:12px;padding:12px 14px;border-radius:14px;background:#ecfdf5;border:1.5px solid #34d399;color:#065f46;">
+                        <span style="display:inline-block;padding:2px 8px;border-radius:99px;background:#065f46;color:#fff;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;">
+                            Hadiah Gratis Promo
+                        </span>
+                        <div style="font-size:13.5px;font-weight:800;color:#022c22;margin-top:4px;" x-text="gp.name"></div>
+                        <div style="font-size:12px;margin-top:2px;"
+                             x-text="'Selamat! Anda berhak mendapat Gratis ' + gp.maxQty + ' produk (Rp 0) otomatis masuk pesanan:'"></div>
+                        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+                            <template x-for="gprod in gp.gift_products" :key="'co-gopt-' + gp.id + '-' + gprod.id">
+                                <button type="button"
+                                        @click="selectFreeGift(gp.id, gprod.id)"
+                                        :style="Number(selectedGifts[gp.id]) === Number(gprod.id) ? 'background:#047857;color:#fff;border-color:#047857;' : 'background:#fff;color:#065f46;border-color:#6ee7b7;'"
+                                        style="padding:6px 11px;border-radius:10px;border:1.5px solid;font-size:12px;font-weight:700;cursor:pointer;">
+                                    <span x-text="(Number(selectedGifts[gp.id]) === Number(gprod.id) ? '✓ ' : '') + gprod.name + ' (' + gp.maxQty + ' ' + gprod.price_unit + ')'"></span>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+
                 {{-- Kupon Promo --}}
                 <div style="margin-top:12px;padding-top:12px;border-top:1px solid #eef2ef;">
                     <label for="co-coupon" style="display:block;font-size:12px;font-weight:700;color:var(--clr-text-muted);margin-bottom:6px;">Kode Kupon Promo (Opsional)</label>
@@ -236,6 +273,8 @@ document.addEventListener('alpine:init', () => {
 
         return {
             branchList,
+            freeGiftPromos: Array.isArray(cfg.freeGiftPromos) ? cfg.freeGiftPromos : [],
+            selectedGifts: {},
             errors: {},
             isSubmitting: false,
             couponInput: '',
@@ -245,6 +284,46 @@ document.addEventListener('alpine:init', () => {
             get items() { return window.__cartStore ? window.__cartStore.items : []; },
             get subtotal() { return window.__cartStore ? window.__cartStore.subtotal : 0; },
             get promoDiscountTotal() { return window.__cartStore ? window.__cartStore.promoDiscountTotal : 0; },
+            get eligibleFreeGiftPromos() {
+                return (this.freeGiftPromos || []).map(promo => {
+                    const minPurchase = parseInt(promo.min_purchase || 0, 10);
+                    if (this.subtotal < minPurchase) return null;
+                    const baseQty = Math.max(1, parseInt(promo.gift_qty || 1, 10));
+                    const maxQty = (promo.allow_multiple && minPurchase > 0)
+                        ? Math.floor(this.subtotal / minPurchase) * baseQty
+                        : baseQty;
+                    return { ...promo, maxQty };
+                }).filter(Boolean);
+            },
+            get upcomingFreeGiftPromo() {
+                if (this.subtotal <= 0) return null;
+                const next = (this.freeGiftPromos || []).find(p => parseInt(p.min_purchase || 0, 10) > this.subtotal);
+                if (!next) return null;
+                const target = Math.max(1, parseInt(next.min_purchase || 0, 10));
+                return {
+                    promo: next,
+                    remainingAmount: Math.max(0, target - this.subtotal),
+                    progressPct: Math.min(100, Math.round((this.subtotal / target) * 100)),
+                };
+            },
+            selectFreeGift(promoId, productId) {
+                this.selectedGifts[promoId] = Number(productId);
+            },
+            get claimedGiftPayload() {
+                return this.eligibleFreeGiftPromos.map(gp => {
+                    const chosenId = Number(this.selectedGifts[gp.id] || (gp.gift_products[0] ? gp.gift_products[0].id : 0));
+                    const prod = (gp.gift_products || []).find(p => Number(p.id) === chosenId) || (gp.gift_products || [])[0];
+                    if (!prod) return null;
+                    return {
+                        id: Number(prod.id),
+                        name: prod.name,
+                        price_unit: prod.price_unit || 'pcs',
+                        qty: gp.maxQty,
+                        gift_promo_id: Number(gp.id),
+                        promo_name: gp.name,
+                    };
+                }).filter(Boolean);
+            },
             get couponDiscount() {
                 if (!this.appliedCoupon) return 0;
                 const base = Math.max(0, this.subtotal - this.promoDiscountTotal);
@@ -273,6 +352,11 @@ document.addEventListener('alpine:init', () => {
             },
 
             init() {
+                (this.freeGiftPromos || []).forEach(p => {
+                    if (p.gift_products && p.gift_products[0]) {
+                        this.selectedGifts[p.id] = Number(p.gift_products[0].id);
+                    }
+                });
                 this.$watch('form', v => {
                     const { notes, ...rest } = v;
                     localStorage.setItem('pk_checkout_form', JSON.stringify(rest));
@@ -349,6 +433,13 @@ document.addEventListener('alpine:init', () => {
                     lines.push(`${i + 1}. ${item.name}`);
                     lines.push(`   ${this.qtyLabel(item)} x Rp ${this.formatNumber(price)}/${item.price_unit} = Rp ${this.formatNumber(price * item.qty)}`);
                 });
+                const gifts = this.claimedGiftPayload;
+                if (gifts.length > 0) {
+                    lines.push('', '*HADIAH GRATIS PROMO*');
+                    gifts.forEach((g) => {
+                        lines.push(`- ${g.name} (${g.qty} ${g.price_unit}) — *GRATIS (Rp 0)* [${g.promo_name}]`);
+                    });
+                }
                 if (this.promoDiscountTotal > 0) {
                     lines.push('', `Potongan Promo: -Rp ${this.formatNumber(this.promoDiscountTotal)}`);
                 }
@@ -400,6 +491,7 @@ document.addEventListener('alpine:init', () => {
                             ...this.form,
                             promo_code: this.appliedCoupon ? this.appliedCoupon.code : null,
                             items: this.items.map(i => ({ id: i.id, qty: i.qty })),
+                            gift_items: this.claimedGiftPayload.map(g => ({ id: g.id, qty: g.qty, gift_promo_id: g.gift_promo_id })),
                         }),
                         signal: controller.signal,
                     });

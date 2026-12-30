@@ -130,8 +130,8 @@
                 </div>
 
                 <div x-show="discountType === 'free_gift'" style="display:none;" class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2">
-                    <div class="font-bold">Cara Kerja di Kasir POS:</div>
-                    <div>Saat total belanja pelanggan mencapai minimal belanja (misal <strong>Rp 450.000</strong>), kasir langsung mendapat <strong>notifikasi otomatis</strong> dan tombol 1 klik untuk menambahkan produk gratis ke keranjang (Rp 0, stok &amp; HPP tetap tercatat rapi).</div>
+                    <div class="font-bold">Cara Kerja di Kasir POS &amp; Pesanan Online / Shop:</div>
+                    <div>Saat total belanja pelanggan mencapai minimal belanja (misal <strong>Rp 450.000</strong>), kasir POS, halaman Input/Edit Pesanan Online, maupun checkout <code>/shop</code> langsung menampilkan <strong>notifikasi otomatis</strong> untuk menambahkan produk gratis (Rp 0, stok &amp; HPP tetap tercatat rapi).</div>
                     <label class="flex items-center gap-2 cursor-pointer font-bold pt-1">
                         <input type="checkbox" name="gift_allow_multiple" value="1">
                         <span>Berlaku kelipatan (misal belanja 900rb dapat 2x hadiah)</span>
@@ -227,9 +227,20 @@
                                 <div>
                                     <div class="flex items-center gap-2 flex-wrap">
                                         <strong class="text-sm text-slate-900">{{ $pr->name }}</strong>
+                                        @if(!$pr->is_active)
+                                            <span class="pm-badge" style="background:#e2e8f0;color:#475569;">Nonaktif</span>
+                                        @elseif($pr->start_at && $pr->start_at->isFuture())
+                                            <span class="pm-badge" style="background:#fef3c7;color:#92400e;">Terjadwal (Mulai {{ $pr->start_at->format('d M Y H:i') }})</span>
+                                        @elseif($pr->end_at && $pr->end_at->isPast())
+                                            <span class="pm-badge" style="background:#fee2e2;color:#991b1b;">Berakhir</span>
+                                        @else
+                                            <span class="pm-badge" style="background:#bbf7d0;color:#14532d;">Aktif Sekarang</span>
+                                        @endif
                                         <span class="pm-badge" style="{{ $pr->discount_type === 'free_gift' ? 'background:#fef3c7;color:#92400e;' : 'background:#d1fae5;color:#065f46;' }}">{{ $pr->getBadgeLabel() }}</span>
                                         @if($pr->discount_type === 'free_gift')
-                                            <span class="pm-badge" style="background:#dcfce7;color:#166534;">Hadiah Gratis POS</span>
+                                            <span class="pm-badge" style="background:#dcfce7;color:#166534;">
+                                                {{ $pr->scope === 'both' ? 'Hadiah Gratis POS & Shop' : ($pr->scope === 'shop' ? 'Hadiah Gratis Shop' : 'Hadiah Gratis POS') }}
+                                            </span>
                                             @if($pr->gift_allow_multiple)
                                                 <span class="pm-badge" style="background:#ede9fe;color:#5b21b6;">Kelipatan</span>
                                             @endif
