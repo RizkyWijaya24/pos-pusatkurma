@@ -1,12 +1,113 @@
 <!DOCTYPE html>
 <html lang="id" class="scroll-smooth">
 <head>
+    @php
+        $brandName = 'Pusat Kurma Al Karim';
+        $rawTitle = trim((string) ($seo['title'] ?? trim($__env->yieldContent('title'))));
+        if ($rawTitle === '') {
+            $fullTitle = $brandName . ' — Toko Kurma, Makanan Timur Tengah & Oleh-Oleh Haji Cianjur';
+        } elseif (stripos($rawTitle, 'Al Karim') !== false || stripos($rawTitle, 'Pusat Kurma') !== false) {
+            $fullTitle = $rawTitle;
+        } else {
+            $fullTitle = $rawTitle . ' | ' . $brandName;
+        }
+
+        $defaultMetaDesc = 'Pusat Kurma Al Karim Cianjur menyediakan aneka kurma pilihan, makanan khas Timur Tengah, serta oleh-oleh haji & umroh. Tersedia cabang Cianjur Kota Muka dan Ciranjang, pesan cepat via WhatsApp.';
+        $metaDescription = trim((string) ($seo['description'] ?? trim($__env->yieldContent('meta_description'))));
+        if ($metaDescription === '') {
+            $metaDescription = $defaultMetaDesc;
+        }
+
+        $metaRobots = trim((string) ($seo['robots'] ?? trim($__env->yieldContent('meta_robots'))));
+        if ($metaRobots === '') {
+            $metaRobots = 'index, follow';
+        }
+
+        $canonicalUrl = trim((string) ($seo['canonical'] ?? trim($__env->yieldContent('canonical'))));
+        if ($canonicalUrl === '') {
+            $canonicalUrl = url()->current();
+        }
+
+        $ogType = (string) ($seo['og_type'] ?? 'website');
+        $ogImage = (string) ($seo['og_image'] ?? asset('favicon.png'));
+
+        $rawWaDigits = preg_replace('/\D+/', '', (string) ($shop_settings['shop_whatsapp'] ?? '6282396572250'));
+        if ($rawWaDigits === '') {
+            $rawWaDigits = '6282396572250';
+        } elseif (str_starts_with($rawWaDigits, '0')) {
+            $rawWaDigits = '62' . substr($rawWaDigits, 1);
+        }
+        $schemaPhone = '+' . $rawWaDigits;
+
+        $storeHoursSpec = [
+            '@type' => 'OpeningHoursSpecification',
+            'dayOfWeek' => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+            'opens' => '08:00',
+            'closes' => '20:00',
+        ];
+
+        $storeSchema = [
+            '@context' => 'https://schema.org',
+            '@type' => 'Store',
+            'name' => $brandName,
+            'description' => 'Toko aneka kurma pilihan, makanan khas Timur Tengah, serta perlengkapan oleh-oleh haji dan umroh di Cianjur.',
+            'url' => url('/shop'),
+            'logo' => asset('favicon.png'),
+            'image' => asset('favicon.png'),
+            'telephone' => $schemaPhone,
+            'priceRange' => 'Rp',
+            'address' => [
+                '@type' => 'PostalAddress',
+                'streetAddress' => 'Jl. Dr. Muwardi No.48, Muka',
+                'addressLocality' => 'Cianjur',
+                'addressRegion' => 'Jawa Barat',
+                'postalCode' => '43215',
+                'addressCountry' => 'ID',
+            ],
+            'openingHoursSpecification' => [$storeHoursSpec],
+            'department' => [
+                [
+                    '@type' => 'Store',
+                    'name' => $brandName . ' — Cabang Ciranjang',
+                    'url' => url('/shop'),
+                    'telephone' => $schemaPhone,
+                    'address' => [
+                        '@type' => 'PostalAddress',
+                        'streetAddress' => 'Jl. Raya Cianjur–Bandung, Ciranjang',
+                        'addressLocality' => 'Ciranjang, Kab. Cianjur',
+                        'addressRegion' => 'Jawa Barat',
+                        'postalCode' => '43282',
+                        'addressCountry' => 'ID',
+                    ],
+                    'openingHoursSpecification' => [$storeHoursSpec],
+                ],
+            ],
+        ];
+    @endphp
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="@yield('meta_description', 'Pusat Kurma Cianjur - Jual kurma premium berkualitas tinggi, langsung dari importir. Tersedia berbagai jenis kurma pilihan dengan harga terbaik.')">
-    <meta name="keywords" content="kurma, kurma premium, kurma cianjur, beli kurma, kurma medjool, kurma ajwa">
+    <title>{{ $fullTitle }}</title>
+    <meta name="description" content="{{ $metaDescription }}">
+    <meta name="robots" content="{{ $metaRobots }}">
+    <link rel="canonical" href="{{ $canonicalUrl }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@hasSection('title') @yield('title') | @endif Pusat Kurma Cianjur</title>
+
+    <!-- Open Graph & Social Sharing -->
+    <meta property="og:locale" content="id_ID">
+    <meta property="og:site_name" content="{{ $brandName }}">
+    <meta property="og:type" content="{{ $ogType }}">
+    <meta property="og:title" content="{{ $fullTitle }}">
+    <meta property="og:description" content="{{ $metaDescription }}">
+    <meta property="og:url" content="{{ $canonicalUrl }}">
+    <meta property="og:image" content="{{ $ogImage }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ $fullTitle }}">
+    <meta name="twitter:description" content="{{ $metaDescription }}">
+    <meta name="twitter:image" content="{{ $ogImage }}">
+
+    <!-- Structured Data: Store (Pusat Kurma Al Karim — Cianjur & Ciranjang) -->
+    <script type="application/ld+json">{!! json_encode($storeSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
+    @stack('structured_data')
 
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="{{ asset('favicon.png') }}">
@@ -300,7 +401,8 @@
         }
         .footer-social a:hover { background: var(--clr-gold); color: #fff; transform: translateY(-2px); }
 
-        .footer-col h4 {
+        .footer-col h4,
+        .footer-col-title {
             font-size: 13px;
             font-weight: 700;
             letter-spacing: 1px;
@@ -951,7 +1053,6 @@
                             selling_price: parseInt(product.selling_price),
                             image_path: product.image_path,
                             weight_grams: parseInt(product.weight_grams) || 500,
-                            price_tiers: product.price_tiers || null,
                             promo: product.promo || null,
                             qty: qty
                         });
@@ -1004,18 +1105,7 @@
                 },
 
                 getItemPrice(item) {
-                    let price = item.selling_price;
-                    if (item.price_tiers && Array.isArray(item.price_tiers)) {
-                        for (const tier of item.price_tiers) {
-                            const min = tier.min_qty !== '' ? parseFloat(tier.min_qty) : 0;
-                            const max = (tier.max_qty !== undefined && tier.max_qty !== null && tier.max_qty !== '') ? parseFloat(tier.max_qty) : Infinity;
-                            if (item.qty >= min && item.qty <= max) {
-                                price = parseInt(tier.price);
-                                break;
-                            }
-                        }
-                    }
-                    return price;
+                    return parseInt(item.selling_price, 10) || 0;
                 },
 
                 getItemPromoDiscount(item) {
@@ -1076,7 +1166,7 @@
                 checkoutWhatsApp() {
                     if (this.items.length === 0) return;
 
-                    let msg = "Halo Pusat Kurma Cianjur, saya ingin memesan produk berikut:\n\n";
+                    let msg = "Halo Pusat Kurma Al Karim, saya ingin memesan produk berikut:\n\n";
                     this.items.forEach((item, index) => {
                         const price = this.getItemPrice(item);
                         const itemTotal = price * item.qty;
@@ -1100,9 +1190,6 @@
     <!-- Alpine.js (loaded AFTER cartStore is registered) -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 
-    {{-- DOKU Jokul Checkout SDK — tampilkan payment form sebagai popup di halaman kita --}}
-    <script src="https://jokul.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js"></script>
-
     @stack('styles')
 </head>
 <body x-data="cartStore" :class="isOpen ? 'overflow-hidden' : ''">
@@ -1110,11 +1197,11 @@
     <!-- ═══════════════ NAVIGATION ═══════════════ -->
     <nav class="shop-nav" id="shop-navbar">
         <div class="nav-inner {{ request()->routeIs('shop.index') ? 'nav-inner--no-search' : '' }}">
-            <a href="{{ route('shop.index') }}" class="nav-logo" title="{{ $shop_settings['shop_name'] ?? 'Pusat Kurma' }}">
-                <div class="nav-logo-icon"><i class="fa-solid fa-seedling"></i></div>
+            <a href="{{ route('shop.index') }}" class="nav-logo" title="{{ $shop_settings['shop_name'] ?? 'Pusat Kurma Al Karim' }}">
+                <div class="nav-logo-icon"><i class="fa-solid fa-seedling" aria-hidden="true"></i></div>
                 <div class="nav-logo-text">
-                    <div class="brand">{{ $shop_settings['shop_name'] ?? 'Pusat Kurma' }}</div>
-                    <div class="tagline">{{ $shop_settings['shop_tagline'] ?? 'Cianjur Premium Dates' }}</div>
+                    <div class="brand">{{ $shop_settings['shop_name'] ?? 'Pusat Kurma Al Karim' }}</div>
+                    <div class="tagline">{{ $shop_settings['shop_tagline'] ?? 'Aneka Kurma & Oleh-Oleh Haji' }}</div>
                 </div>
             </a>
 
@@ -1151,7 +1238,7 @@
                         class="search-input"
                         name="search"
                         id="nav-search-input"
-                        placeholder="Cari kurma favorit Anda..."
+                        placeholder="Cari aneka kurma, makanan Timur Tengah, oleh-oleh..."
                         value="{{ request('search', '') }}"
                         autocomplete="off"
                     >
@@ -1203,7 +1290,7 @@
                 class="search-input"
                 name="search"
                 id="mobile-search-input"
-                placeholder="Cari kurma favorit Anda..."
+                placeholder="Cari aneka kurma, makanan Timur Tengah, oleh-oleh..."
                 value="{{ request('search', '') }}"
                 autocomplete="off"
             >
@@ -1243,33 +1330,32 @@
             <!-- Brand -->
             <div class="footer-brand">
                 <div class="logo-wrap">
-                    <div class="logo-icon"><i class="fa-solid fa-seedling"></i></div>
-                    <div class="brand-name">{{ $shop_settings['shop_name'] ?? 'Pusat Kurma' }}</div>
+                    <div class="logo-icon"><i class="fa-solid fa-seedling" aria-hidden="true"></i></div>
+                    <div class="brand-name">{{ $shop_settings['shop_name'] ?? 'Pusat Kurma Al Karim' }}</div>
                 </div>
-                <p>{{ $shop_settings['shop_description'] ?? 'Distributor kurma premium terpercaya sejak 2010. Langsung dari importir, kualitas terjamin, harga bersaing untuk ritel dan grosir.' }}</p>
+                <p>{{ $shop_settings['shop_description'] ?? 'Menyediakan aneka kurma pilihan, makanan khas Timur Tengah, serta oleh-oleh haji & umroh dengan kualitas terjaga untuk ritel maupun pemesanan grosir.' }}</p>
                 <div class="footer-social">
-                    <a href="{{ $shop_settings['shop_social_instagram'] ?? '#' }}" title="Instagram" id="footer-instagram-link"><i class="fa-brands fa-instagram"></i></a>
-                    <a href="{{ $shop_settings['shop_social_facebook'] ?? '#' }}" title="Facebook" id="footer-facebook-link"><i class="fa-brands fa-facebook-f"></i></a>
-                    <a href="https://wa.me/{{ $shop_settings['shop_whatsapp'] ?? '6281234567890' }}" target="_blank" rel="noopener" title="WhatsApp" id="footer-whatsapp-link"><i class="fa-brands fa-whatsapp"></i></a>
-                    <a href="{{ $shop_settings['shop_social_tiktok'] ?? '#' }}" title="TikTok" id="footer-tiktok-link"><i class="fa-brands fa-tiktok"></i></a>
+                    <a href="{{ $shop_settings['shop_social_instagram'] ?? '#' }}" title="Instagram" aria-label="Instagram" id="footer-instagram-link"><i class="fa-brands fa-instagram" aria-hidden="true"></i></a>
+                    <a href="{{ $shop_settings['shop_social_facebook'] ?? '#' }}" title="Facebook" aria-label="Facebook" id="footer-facebook-link"><i class="fa-brands fa-facebook-f" aria-hidden="true"></i></a>
+                    <a href="https://wa.me/{{ $shop_settings['shop_whatsapp'] ?? '6281234567890' }}" target="_blank" rel="noopener" title="WhatsApp" aria-label="WhatsApp" id="footer-whatsapp-link"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i></a>
+                    <a href="{{ $shop_settings['shop_social_tiktok'] ?? '#' }}" title="TikTok" aria-label="TikTok" id="footer-tiktok-link"><i class="fa-brands fa-tiktok" aria-hidden="true"></i></a>
                 </div>
             </div>
 
             <!-- Produk -->
             <div class="footer-col">
-                <h4>Produk</h4>
+                <div class="footer-col-title">Produk</div>
                 <ul>
-                    <li><a href="{{ route('shop.index', ['category' => 'Kurma']) }}">Kurma Pilihan</a></li>
+                    <li><a href="{{ route('shop.index') }}">Katalog Lengkap</a></li>
                     <li><a href="{{ route('shop.hampers') }}">Paket Hampers</a></li>
                     <li><a href="{{ route('shop.pricelist') }}">Daftar Harga (Pricelist)</a></li>
                     <li><a href="{{ route('shop.track') }}">Lacak Pesanan</a></li>
-                    <li><a href="{{ route('shop.index') }}">Lihat Semua</a></li>
                 </ul>
             </div>
 
             <!-- Informasi -->
             <div class="footer-col">
-                <h4>Informasi</h4>
+                <div class="footer-col-title">Informasi</div>
                 <ul>
                     <li><a href="{{ route('shop.about') }}">Tentang Kami</a></li>
                     <li><a href="{{ route('shop.terms') }}">Cara Pemesanan</a></li>
@@ -1281,18 +1367,18 @@
 
             <!-- Kontak -->
             <div class="footer-col">
-                <h4>Kontak</h4>
+                <div class="footer-col-title">Kontak</div>
                 <div class="footer-contact-item">
-                    <i class="fa-solid fa-location-dot"></i>
-                    <span>{!! nl2br(e($shop_settings['shop_address'] ?? "Jl. Contoh No. 123,\nCianjur, Jawa Barat 43200")) !!}</span>
+                    <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+                    <span>{!! nl2br(e($shop_settings['shop_address'] ?? "Jl. Dr. Muwardi No.48, Muka,\nKec. Cianjur, Kab. Cianjur, Jawa Barat 43215")) !!}</span>
                 </div>
                 <div class="footer-contact-item">
-                    <i class="fa-brands fa-whatsapp"></i>
-                    <span>{{ $shop_settings['shop_phone'] ?? '+62 812-3456-7890' }}</span>
+                    <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+                    <span>{{ $shop_settings['shop_phone'] ?? '082396572250' }}</span>
                 </div>
                 <div class="footer-contact-item">
-                    <i class="fa-regular fa-clock"></i>
-                    <span>{{ $shop_settings['shop_operational_hours'] ?? 'Senin–Sabtu: 08.00–17.00' }}</span>
+                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                    <span>{{ $shop_settings['shop_operational_hours'] ?? 'Setiap Hari: 08.00–20.00 WIB' }}</span>
                 </div>
             </div>
         </div>
@@ -1325,9 +1411,9 @@
 
         <!-- Body: Empty State -->
         <div class="cart-body-empty" x-show="items.length === 0">
-            <i class="fa-solid fa-cart-shopping"></i>
-            <h3>Keranjang Kosong</h3>
-            <p>Anda belum menambahkan kurma pilihan ke keranjang.</p>
+            <i class="fa-solid fa-cart-shopping" aria-hidden="true"></i>
+            <div style="font-size:18px;font-weight:700;color:var(--clr-primary-dark);">Keranjang Kosong</div>
+            <p>Anda belum menambahkan produk pilihan ke keranjang.</p>
             <button @click="isOpen = false" class="btn-detail" style="max-width:180px; margin-top: 10px;">
                 Belanja Sekarang
             </button>
@@ -1434,9 +1520,9 @@
                 <div class="guide-step-card">
                     <div class="guide-step-num">1</div>
                     <div>
-                        <h4 class="guide-step-title">Pilih Kurma &amp; Masukkan Keranjang</h4>
+                        <div class="guide-step-title">Pilih Produk &amp; Masukkan Keranjang</div>
                         <p class="guide-step-desc">
-                            Lihat katalog kami, tentukan jumlah/porsi kurma yang Anda inginkan, lalu klik tombol 
+                            Lihat katalog kami, tentukan jumlah/porsi produk yang Anda inginkan, lalu klik tombol 
                             <span class="guide-step-highlight"><i class="fa-solid fa-cart-plus"></i> + Keranjang</span>.
                         </p>
                     </div>
@@ -1446,7 +1532,7 @@
                 <div class="guide-step-card">
                     <div class="guide-step-num">2</div>
                     <div>
-                        <h4 class="guide-step-title">Buka Keranjang Belanja</h4>
+                        <div class="guide-step-title">Buka Keranjang Belanja</div>
                         <p class="guide-step-desc">
                             Klik tombol gambar keranjang <span class="guide-step-highlight"><i class="fa-solid fa-basket-shopping"></i></span> di kanan atas layar untuk meninjau belanjaan Anda, lalu klik 
                             <strong style="color: var(--clr-primary);">Lanjut ke Form Pengiriman</strong>.
@@ -1458,7 +1544,7 @@
                 <div class="guide-step-card">
                     <div class="guide-step-num">3</div>
                     <div>
-                        <h4 class="guide-step-title">Pilih Ambil di Toko atau Kirim Kurir</h4>
+                        <div class="guide-step-title">Pilih Ambil di Toko atau Kirim Kurir</div>
                         <p class="guide-step-desc">
                             Isi nama &amp; nomor WhatsApp Anda. Pilih <strong>Ambil di toko</strong> (Cianjur Kota Muka / Ciranjang) atau <strong>Kirim kurir</strong> lalu lengkapi alamat pengiriman.
                         </p>
@@ -1469,7 +1555,7 @@
                 <div class="guide-step-card">
                     <div class="guide-step-num">4</div>
                     <div>
-                        <h4 class="guide-step-title">Konfirmasi &amp; Cek Ongkir via WhatsApp</h4>
+                        <div class="guide-step-title">Konfirmasi &amp; Cek Ongkir via WhatsApp</div>
                         <p class="guide-step-desc">
                             Klik <strong>Konfirmasi &amp; Cek Ongkir via WhatsApp</strong>. Pesanan Anda otomatis tercatat dan diarahkan ke WhatsApp admin untuk konfirmasi stok serta ongkos kirim!
                         </p>
@@ -1478,15 +1564,15 @@
                 
                 <!-- Alternatif WA -->
                 <div class="guide-wa-card">
-                    <i class="fa-brands fa-whatsapp wa-main-icon"></i>
+                    <i class="fa-brands fa-whatsapp wa-main-icon" aria-hidden="true"></i>
                     <div>
-                        <h5 class="guide-wa-title">Butuh Bantuan Operator?</h5>
+                        <div class="guide-wa-title">Butuh Bantuan Operator?</div>
                         <p class="guide-wa-desc">
                             Jika Anda bingung mengisi formulir online, Anda bisa memesan secara manual via WhatsApp. Operator kami siap membantu Anda dari awal sampai akhir.
                         </p>
-                        <a href="https://wa.me/{{ $shop_settings['shop_whatsapp'] ?? '6281234567890' }}?text=Halo%2C%20saya%20ingin%20memesan%20kurma%20secara%20manual." 
+                        <a href="https://wa.me/{{ $shop_settings['shop_whatsapp'] ?? '6281234567890' }}?text=Halo%2C%20saya%20ingin%20memesan%20produk%20secara%20manual." 
                            target="_blank" rel="noopener" class="btn-guide-wa">
-                            <i class="fa-brands fa-whatsapp"></i>
+                            <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
                             <span>Pesan via WhatsApp</span>
                         </a>
                     </div>
@@ -1557,7 +1643,6 @@
                     selling_price: product.price,
                     image_path: product.img ? product.img.replace('/storage/', '') : null,
                     weight_grams: product.weight_grams || 500,
-                    price_tiers: product.price_tiers || null,
                 }, product.qty || 1);
             }
         }

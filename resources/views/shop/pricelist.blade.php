@@ -1,8 +1,5 @@
 @extends('layouts.shop')
 
-@section('title', 'Daftar Harga (Pricelist) — ' . $profile['name'])
-@section('meta_description', 'Daftar harga resmi ' . $profile['name'] . '. Cek harga ecer terbaru, status stok ready, dan unduh PDF A4.')
-
 @section('content')
 <style>
     .spl-page {
@@ -338,7 +335,7 @@
                 <h1 class="spl-title">Daftar Harga {{ $profile['name'] }}</h1>
                 <p class="spl-sub">Lihat seluruh harga ecer terbaru beserta status stok ready. Bisa diunduh ke PDF A4 atau langsung dimasukkan ke keranjang.</p>
                 <div class="spl-meta">
-                    Diperbarui {{ $updatedAt }} &bull; <span x-text="products.length"></span> produk aktif
+                    Diperbarui {{ $updatedAt }} &bull; <span x-text="products.length"></span> produk aktif di katalog /shop
                 </div>
             </div>
             <div class="spl-hero-actions">
@@ -414,7 +411,7 @@
                             <template x-for="p in group.items" :key="p.id">
                                 <tr>
                                     <td class="spl-cell-name">
-                                        <a :href="'/shop/product/' + p.id" class="spl-prod-link" x-text="p.name"></a>
+                                        <a :href="p.detail_url || ('/shop/produk/' + p.id)" class="spl-prod-link" style="text-transform: capitalize;" x-text="p.name"></a>
                                     </td>
                                     <td class="center spl-cell-status">
                                         <span class="spl-status spl-status--ready" x-show="p.is_ready">Ready</span>
@@ -546,7 +543,6 @@
                         selling_price: p.selling_price,
                         image_path: p.image_path || null,
                         weight_grams: p.weight_grams || 500,
-                        price_tiers: p.price_tiers || null,
                     }, defaultQty);
                     this.addedId = p.id;
                     if (this.addedTimer) clearTimeout(this.addedTimer);

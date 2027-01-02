@@ -4,14 +4,31 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class Product extends Model
 {
     use HasFactory;
 
+    /**
+     * Kategori internal/non-promosi yang tidak boleh tampil di katalog publik /shop & sitemap.
+     * Kategori yang bersifat promosi (promo, hadiah, hampers, paket, dll.) tetap diizinkan selama selling_price > 0.
+     */
+    public const INTERNAL_EXCLUDED_CATEGORIES = [
+        'internal',
+        'operasional',
+        'atk',
+        'inventaris',
+        'sample internal',
+    ];
+
+    private static ?bool $hasSlugColCache = null;
+
     protected $fillable = [
         'sku',
         'name',
+        'slug',
         'category',
         'cost_price',
         'selling_price',
@@ -49,6 +66,15 @@ class Product extends Model
 
     protected static function booted(): void
     {
+        static::saving(static function (self $product): void {
+            if (!self::hasSlugColumn()) {
+                return;
+            }
+            if (blank($product->slug) && filled($product->name)) {
+                $product->slug = self::generateUniqueSlug((string) $product->name, $product->exists ? (int) $product->id : null);
+            }
+        });
+
         $flush = static fn () => \App\Support\PosCache::flushProducts();
         static::saved($flush);
         static::deleted($flush);
@@ -58,12 +84,87 @@ class Product extends Model
         static::deleting(static fn (self $product) => ProductActivityLog::recordDeleted($product));
     }
 
+    public static function hasSlugColumn(): bool
+    {
+        if (self::$hasSlugColCache === null) {
+            try {
+                self::$hasSlugColCache = Schema::hasColumn('products', 'slug');
+            } catch (\Throwable) {
+                self::$hasSlugColCache = false;
+            }
+        }
+        return self::$hasSlugColCache;
+    }
+
+    public static function resetSlugColumnCache(): void
+    {
+        self::$hasSlugColCache = null;
+    }
+
+    public static function generateUniqueSlug(string $name, ?int $ignoreId = null): string
+    {
+        $base = Str::limit(Str::slug($name), 175, '');
+        if ($base === '') {
+            $base = 'produk-' . ($ignoreId ?: Str::lower(Str::random(6)));
+        }
+
+        $slug = $base;
+        $counter = 2;
+        while (
+            self::query()
+                ->where('slug', $slug)
+                ->when($ignoreId !== null, fn ($q) => $q->where('id', '!=', $ignoreId))
+                ->exists()
+        ) {
+            $slug = $base . '-' . $counter;
+            $counter++;
+        }
+
+        return $slug;
+    }
+
     /**
      * Scope query untuk hanya mengambil produk aktif.
      */
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
+    }
+
+    /**
+     * Scope ketat untuk katalog publik /shop & sitemap.xml:
+     * - Aktif & dicentang tampil di shop
+     * - Harga jual eceran > 0 (memblokir produk draft/bonus internal Rp 0)
+     * - Bukan kategori internal operasional (tetap menyisakan kategori promosi)
+     */
+    public function scopePublicCatalog($query)
+    {
+        $excluded = self::INTERNAL_EXCLUDED_CATEGORIES;
+        $placeholders = implode(', ', array_fill(0, count($excluded), '?'));
+
+        return $query
+            ->where('is_active', true)
+            ->where('is_active_in_shop', true)
+            ->where('selling_price', '>', 0)
+            ->where(function ($q) use ($placeholders, $excluded) {
+                $q->whereNull('category')
+                    ->orWhereRaw("LOWER(TRIM(category)) NOT IN ({$placeholders})", $excluded);
+            });
+    }
+
+    public function isPublicCatalogEligible(): bool
+    {
+        if (!$this->is_active || !$this->is_active_in_shop || (int) $this->selling_price <= 0) {
+            return false;
+        }
+        $cat = strtolower(trim((string) ($this->category ?? '')));
+        return $cat === '' || !in_array($cat, self::INTERNAL_EXCLUDED_CATEGORIES, true);
+    }
+
+    public function getShopUrlAttribute(): string
+    {
+        $identifier = filled($this->slug) ? $this->slug : (string) $this->id;
+        return '/shop/produk/' . rawurlencode($identifier);
     }
 
     // ═══════════════════════════════════════════════════════

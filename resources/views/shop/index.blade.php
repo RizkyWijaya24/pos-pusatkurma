@@ -1,8 +1,5 @@
 @extends('layouts.shop')
 
-@section('title', 'Katalog Digital Pusat Kurma Cianjur')
-@section('meta_description', 'Katalog digital Pusat Kurma Premium Cianjur. Cek ketersediaan stok cabang Cianjur Kota Muka dan Ciranjang, pilih Takeaway atau Delivery, dan pesan langsung via WhatsApp.')
-
 @push('styles')
 <style>
     /* ═══════════════════════════════════════════════════════════
@@ -858,17 +855,14 @@
         overflow: hidden;
     }
     .catalog-card-img-link {
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        display: block;
         width: 100%;
         height: 100%;
-        padding: 6px;
     }
     .catalog-card-img {
         width: 100%;
         height: 100%;
-        object-fit: contain;
+        object-fit: cover;
         transition: transform 0.35s ease;
     }
     .catalog-card:hover .catalog-card-img {
@@ -1019,6 +1013,7 @@
         font-weight: 700;
         line-height: 1.35;
         color: var(--cat-ink);
+        text-transform: capitalize;
         display: -webkit-box;
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
@@ -1648,10 +1643,10 @@
                     </div>
                 @endif
                 <h1 class="catalog-hero-title">
-                    {!! !empty($shop_settings['shop_hero_title']) ? $shop_settings['shop_hero_title'] : 'Katalog Digital Pusat Kurma Cianjur' !!}
+                    {!! !empty($shop_settings['shop_hero_title']) ? $shop_settings['shop_hero_title'] : 'Pusat Kurma Al Karim — Katalog Produk Pilihan' !!}
                 </h1>
                 <p class="catalog-hero-subtitle">
-                    {{ !empty($shop_settings['shop_hero_desc']) ? $shop_settings['shop_hero_desc'] : 'Cek pilihan kurma premium, oleh-oleh haji, dan status ketersediaan dari cabang Cianjur Kota Muka dan Ciranjang.' }}
+                    {{ !empty($shop_settings['shop_hero_desc']) ? $shop_settings['shop_hero_desc'] : 'Temukan aneka kurma pilihan, makanan khas Timur Tengah, serta oleh-oleh haji & umroh dari cabang Cianjur Kota Muka dan Ciranjang.' }}
                 </p>
 
                 <div class="hero-search-wrap">
@@ -1660,7 +1655,7 @@
                         <input type="search"
                                class="hero-search-input"
                                id="hero-instant-search"
-                               placeholder="Cari kurma sukari, ajwa, medjool, madu, atau kategori..."
+                               placeholder="Cari aneka kurma pilihan, makanan Timur Tengah, madu, atau oleh-oleh..."
                                x-model.debounce.120ms="searchQuery"
                                aria-label="Cari produk di katalog">
                         <button type="button"
@@ -1683,7 +1678,7 @@
                 </div>
             </div>
 
-            <div class="hero-store-panel" aria-label="Informasi toko fisik Pusat Kurma Cianjur">
+            <div class="hero-store-panel" aria-label="Informasi toko fisik Pusat Kurma Al Karim">
                 <div class="hero-store-status">
                     <span class="hero-store-dot" aria-hidden="true"></span>
                     <span>Toko Fisik &amp; Pengiriman Harian</span>
@@ -1693,14 +1688,14 @@
                 </div>
                 <div class="hero-store-hours">
                     <i class="fa-regular fa-clock" aria-hidden="true"></i>
-                    <span>{{ $shop_settings['shop_operational_hours'] ?? 'Senin–Sabtu: 08.00–17.00' }}</span>
+                    <span>{{ $shop_settings['shop_operational_hours'] ?? 'Setiap Hari: 08.00–20.00 WIB' }}</span>
                 </div>
                 <div class="hero-store-actions">
                     <a href="{{ route('shop.hampers') }}" class="hero-store-link hero-store-link--gold">
                         <i class="fa-solid fa-gift" aria-hidden="true"></i>
                         <span>Rakit Hampers</span>
                     </a>
-                    <a href="https://wa.me/{{ $whatsappNumber }}?text={{ urlencode('Halo Admin Pusat Kurma Cianjur, saya ingin konsultasi pesanan grosir / oleh-oleh haji.') }}"
+                    <a href="https://wa.me/{{ $whatsappNumber }}?text={{ urlencode('Halo Admin Pusat Kurma Al Karim, saya ingin konsultasi pesanan grosir / oleh-oleh haji & umroh.') }}"
                        target="_blank"
                        rel="noopener noreferrer"
                        class="hero-store-link hero-store-link--outline">
@@ -1796,22 +1791,21 @@
     @php
         $showTrustStrip = ($shop_settings['shop_show_trust_strip'] ?? '1') !== '0';
         $defaultTrustItems = [
-            ['icon' => 'fa-solid fa-certificate', 'title' => 'Kurma Segar & Asli', 'desc' => 'Kualitas terjaga dengan penyimpanan dingin.'],
-            ['icon' => 'fa-solid fa-tags', 'title' => 'Harga Ecer & Grosir', 'desc' => 'Tersedia porsi 250g hingga harga dus/partai.'],
-            ['icon' => 'fa-solid fa-store', 'title' => '2 Cabang Cianjur', 'desc' => 'Bisa ambil di Kota Muka atau Ciranjang.'],
-            ['icon' => 'fa-brands fa-whatsapp', 'title' => 'Konfirmasi Cepat WA', 'desc' => 'Admin bantu cek stok & ongkir termurah.'],
+            ['icon' => 'fa-solid fa-certificate', 'title' => 'Kualitas Segar & Terjaga', 'desc' => 'Aneka kurma pilihan & makanan Timur Tengah tersimpan rapi.'],
+            ['icon' => 'fa-solid fa-tags', 'title' => 'Ecer & Pesanan Grosir', 'desc' => 'Tersedia pilihan porsi harian hingga penawaran grosir via WA.'],
+            ['icon' => 'fa-solid fa-store', 'title' => '2 Cabang Cianjur', 'desc' => 'Bisa ambil di Kota Muka atau Ciranjang (08.00–20.00 WIB).'],
+            ['icon' => 'fa-brands fa-whatsapp', 'title' => 'Konfirmasi Cepat WA', 'desc' => 'Admin bantu cek ketersediaan & ongkir termurah.'],
         ];
         $savedTrustItems = json_decode($shop_settings['shop_trust_items'] ?? '[]', true);
         $trustItems = is_array($savedTrustItems) && count($savedTrustItems) === 4 ? $savedTrustItems : $defaultTrustItems;
 
         $showQuickUseCases = ($shop_settings['shop_show_quick_usecases'] ?? '1') !== '0';
         $defaultUseCases = [
-            ['icon' => 'fa-solid fa-star', 'label' => 'Kurma Sukari Favorit', 'query' => 'sukari'],
-            ['icon' => 'fa-solid fa-heart', 'label' => 'Kurma Ajwa Sunnah', 'query' => 'ajwa'],
-            ['icon' => 'fa-solid fa-droplet', 'label' => 'Madu & Herbal', 'query' => 'madu'],
+            ['icon' => 'fa-solid fa-star', 'label' => 'Aneka Kurma Pilihan', 'query' => 'kurma'],
+            ['icon' => 'fa-solid fa-kaaba', 'label' => 'Oleh-Oleh Haji & Umroh', 'query' => 'oleh'],
+            ['icon' => 'fa-solid fa-droplet', 'label' => 'Makanan Timur Tengah & Madu', 'query' => 'madu'],
         ];
-        $savedUseCases = json_decode($shop_settings['shop_quick_usecases'] ?? '[]', true);
-        $quickUseCases = is_array($savedUseCases) && count($savedUseCases) === 3 ? $savedUseCases : $defaultUseCases;
+        $quickUseCases = $defaultUseCases;
     @endphp
 
     @if($showTrustStrip)
@@ -1900,14 +1894,13 @@
                         <i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i>
                         <span>Harga Grosir</span>
                     </button>
-                    @foreach($categories as $cat)
-                        <button type="button"
-                                class="cat-chip-btn"
-                                :class="activeCategory === {{ json_encode($cat) }} && specialFilter === '' ? 'is-active' : ''"
-                                @click="activeCategory = {{ json_encode($cat) }}; specialFilter = ''"
-                                id="filter-cat-{{ Str::slug($cat) }}">
-                            {{ \Illuminate\Support\Str::title($cat) }}
-                        </button>
+                    @foreach($categoryItems ?? [] as $catItem)
+                        <a href="{{ $catItem['url'] }}"
+                           class="cat-chip-btn"
+                           :class="activeCategory.toLowerCase() === {{ json_encode(strtolower($catItem['name'])) }} && specialFilter === '' ? 'is-active' : ''"
+                           id="filter-cat-{{ $catItem['slug'] }}">
+                            {{ $catItem['label'] }}
+                        </a>
                     @endforeach
                 </div>
 
@@ -1985,8 +1978,8 @@
         <section class="catalog-section" id="featured-section" x-show="!isFiltering">
             <div class="catalog-section-header">
                 <div>
-                    <h2 class="catalog-section-title">Pilihan Kurma Unggulan</h2>
-                    <p class="catalog-section-meta">Rekomendasi terlaris dengan status ketersediaan gabungan semua cabang.</p>
+                    <h2 class="catalog-section-title">Produk Unggulan Pilihan</h2>
+                    <p class="catalog-section-meta">Rekomendasi favorit pelanggan dari aneka kurma pilihan, makanan khas Timur Tengah, dan oleh-oleh haji &amp; umroh.</p>
                 </div>
                 <div class="featured-nav-group">
                     <button type="button"
@@ -2021,7 +2014,7 @@
                         <span>Oleh-Oleh &amp; Hadiah</span>
                     </div>
                     <h2 class="aov-card-title">Paket Oleh-Oleh Haji &amp; Hampers Custom</h2>
-                    <p class="aov-card-desc">Susun isi kurma, kacang arab, cokelat, dan air zamzam sesuai anggaran Anda dengan kemasan rapi siap kirim.</p>
+                    <p class="aov-card-desc">Susun paket aneka kurma pilihan, makanan khas Timur Tengah, serta oleh-oleh haji &amp; umroh sesuai anggaran Anda dengan kemasan rapi siap kirim.</p>
                 </div>
                 <div class="aov-card-actions">
                     <a href="{{ route('shop.hampers') }}" class="aov-btn aov-btn--gold">
@@ -2038,14 +2031,14 @@
                         <span>Reseller &amp; Acara</span>
                     </div>
                     <h2 class="aov-card-title">Belanja Grosir &amp; Per Dus Lebih Hemat</h2>
-                    <p class="aov-card-desc">Harga grosir otomatis turun di keranjang saat mencapai jumlah minimal. Cocok untuk reseller, pengajian, dan stok keluarga.</p>
+                    <p class="aov-card-desc">Hubungi admin kami via WhatsApp untuk mendapatkan penawaran harga grosir terbaik bagi reseller, acara pengajian, dan kebutuhan oleh-oleh haji &amp; umroh.</p>
                 </div>
                 <div class="aov-card-actions">
                     <button type="button" class="aov-btn aov-btn--emerald" @click="activateSpecialFilter('grosir')">
                         <i class="fa-solid fa-tags" aria-hidden="true"></i>
                         <span>Lihat Produk Grosir</span>
                     </button>
-                    <a href="https://wa.me/{{ $whatsappNumber }}?text={{ urlencode('Halo Admin Pusat Kurma Cianjur, saya ingin menanyakan daftar harga grosir / pembelian per dus.') }}"
+                    <a href="https://wa.me/{{ $whatsappNumber }}?text={{ urlencode('Halo Admin Pusat Kurma Al Karim, saya ingin menanyakan penawaran harga grosir / pembelian per dus.') }}"
                        target="_blank"
                        rel="noopener noreferrer"
                        class="aov-btn aov-btn--wa-outline">
@@ -2092,7 +2085,15 @@
             </button>
         </div>
 
-        <div class="catalog-grid" x-show="filteredProducts.length > 0">
+        {{-- Hybrid SSR Grid: 24 produk pertama dirender penuh di HTML server untuk SEO & Crawlability --}}
+        <div class="catalog-grid" x-show="!isInteractiveView">
+            @foreach($ssrInitialProducts ?? [] as $ssrProduct)
+                @include('shop.partials.product_card', ['product' => $ssrProduct, 'alpineMode' => false, 'cardIdPrefix' => 'main-'])
+            @endforeach
+        </div>
+
+        {{-- Interactive Alpine Grid: aktif otomatis saat pencarian, urutkan, filter, atau pindah halaman --}}
+        <div class="catalog-grid" x-show="isInteractiveView && filteredProducts.length > 0" style="display: none;">
             <template x-for="product in paginatedProducts" :key="product.id">
                 @include('shop.partials.product_card', ['alpineMode' => true])
             </template>
@@ -2142,56 +2143,59 @@
         </div>
     </section>
 
-    {{-- ══════════════════ PANDUAN MEMILIH KURMA ══════════════════ --}}
-    <section class="catalog-section" x-data="{ guideTab: 'sukari' }">
+    {{-- ══════════════════ PANDUAN PILIHAN PRODUK (UMUM) ══════════════════ --}}
+    <section class="catalog-section" x-data="{ guideTab: 'kurma' }">
         <div class="catalog-section-header">
             <div>
-                <h2 class="catalog-section-title">Panduan Memilih Kurma</h2>
-                <p class="catalog-section-meta">Kenali karakter rasa dan tekstur sebelum memesan.</p>
+                <h2 class="catalog-section-title">Pilihan Produk Pusat Kurma Al Karim</h2>
+                <p class="catalog-section-meta">Temukan kategori yang sesuai dengan kebutuhan harian keluarga maupun acara spesial Anda.</p>
             </div>
         </div>
-        <div class="guide-tabs-bar" role="tablist" aria-label="Jenis kurma populer">
-            <button type="button" class="guide-tab-btn" :class="guideTab === 'sukari' ? 'is-active' : ''" @click="guideTab = 'sukari'">Kurma Sukari</button>
-            <button type="button" class="guide-tab-btn" :class="guideTab === 'ajwa' ? 'is-active' : ''" @click="guideTab = 'ajwa'">Kurma Ajwa</button>
-            <button type="button" class="guide-tab-btn" :class="guideTab === 'medjool' ? 'is-active' : ''" @click="guideTab = 'medjool'">Kurma Medjool</button>
-            <button type="button" class="guide-tab-btn" :class="guideTab === 'tunisia' ? 'is-active' : ''" @click="guideTab = 'tunisia'">Tunisia Tangkai</button>
+        <div class="guide-tabs-bar" role="tablist" aria-label="Kategori pilihan produk">
+            <button type="button" class="guide-tab-btn" :class="guideTab === 'kurma' ? 'is-active' : ''" @click="guideTab = 'kurma'">Aneka Kurma Pilihan</button>
+            <button type="button" class="guide-tab-btn" :class="guideTab === 'timteng' ? 'is-active' : ''" @click="guideTab = 'timteng'">Makanan Timur Tengah</button>
+            <button type="button" class="guide-tab-btn" :class="guideTab === 'haji' ? 'is-active' : ''" @click="guideTab = 'haji'">Oleh-Oleh Haji &amp; Umroh</button>
+            <button type="button" class="guide-tab-btn" :class="guideTab === 'grosir' ? 'is-active' : ''" @click="guideTab = 'grosir'">Hampers &amp; Grosir</button>
         </div>
 
-        <div class="guide-panel" x-show="guideTab === 'sukari'">
+        <div class="guide-panel" x-show="guideTab === 'kurma'">
             <div>
-                <h3>Kurma Sukari (Raja Kurma)</h3>
-                <p>Memiliki rasa manis legit alami dengan daging buah yang lembut dan basah. Sangat cocok untuk konsumsi harian keluarga, camilan sehat anak, serta campuran susu atau smoothie.</p>
+                <h3>Aneka Kurma Pilihan Berkualitas</h3>
+                <p>Kami menyediakan aneka kurma pilihan dengan penyimpanan sejuk agar kesegaran, tekstur, dan rasa manis alaminya tetap terjaga untuk konsumsi harian maupun sajian tamu.</p>
             </div>
-            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'sukari'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
-                Cari Kurma Sukari
+            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'kurma'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
+                Lihat Aneka Kurma
             </button>
         </div>
-        <div class="guide-panel" x-show="guideTab === 'ajwa'" style="display:none;">
+        <div class="guide-panel" x-show="guideTab === 'timteng'" style="display:none;">
             <div>
-                <h3>Kurma Ajwa (Kurma Nabi)</h3>
-                <p>Kurma khas Madinah berwarna hitam pekat dengan tekstur lebih padat dan rasa manis yang tidak berlebihan. Banyak dipilih untuk konsumsi sunnah, ibu hamil, dan menjaga stamina.</p>
+                <h3>Makanan Khas Timur Tengah &amp; Madu</h3>
+                <p>Lengkapi kebutuhan keluarga Anda dengan aneka camilan, kacang-kacangan, cokelat, madu, dan rempah khas Timur Tengah yang autentik.</p>
             </div>
-            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'ajwa'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
-                Cari Kurma Ajwa
+            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'madu'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
+                Jelajahi Produk
             </button>
         </div>
-        <div class="guide-panel" x-show="guideTab === 'medjool'" style="display:none;">
+        <div class="guide-panel" x-show="guideTab === 'haji'" style="display:none;">
             <div>
-                <h3>Kurma Medjool (Ukuran Jumbo)</h3>
-                <p>Dikenal dengan ukurannya yang besar, daging tebal, dan rasa mirip karamel. Cocok untuk jamuan tamu spesial, hadiah, dan isi paket hampers premium.</p>
+                <h3>Paket Oleh-Oleh Haji &amp; Umroh</h3>
+                <p>Tersedia kemasan praktis hingga paket lengkap oleh-oleh haji &amp; umroh siap dibagikan kepada keluarga, kerabat, dan tetangga dengan proses pemesanan cepat via WhatsApp.</p>
             </div>
-            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'medjool'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
-                Cari Kurma Medjool
-            </button>
+            <a href="{{ route('shop.hampers') }}" class="catalog-btn catalog-btn--cart-primary">
+                Rakit Paket Oleh-Oleh
+            </a>
         </div>
-        <div class="guide-panel" x-show="guideTab === 'tunisia'" style="display:none;">
+        <div class="guide-panel" x-show="guideTab === 'grosir'" style="display:none;">
             <div>
-                <h3>Kurma Tunisia Tangkai</h3>
-                <p>Memiliki tekstur agak renyah (tidak benyek) dengan rasa manis ringan dan masih bertangkai. Favorit untuk oleh-oleh haji/umroh dan suguhan di ruang tamu.</p>
+                <h3>Hampers Custom &amp; Pemesanan Grosir</h3>
+                <p>Melayani pemesanan hampers custom untuk acara spesial serta pembelian partai/reseller. Konsultasikan anggaran dan kebutuhan Anda langsung bersama admin kami via WhatsApp.</p>
             </div>
-            <button type="button" class="catalog-btn catalog-btn--cart-primary" @click="searchQuery = 'tunisia'; document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth' })">
-                Cari Kurma Tunisia
-            </button>
+            <a href="https://wa.me/{{ $whatsappNumber }}?text={{ urlencode('Halo Admin Pusat Kurma Al Karim, saya ingin konsultasi paket hampers / pemesanan grosir.') }}"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="catalog-btn catalog-btn--cart-primary">
+                Konsultasi via WhatsApp
+            </a>
         </div>
     </section>
 
@@ -2199,20 +2203,20 @@
     <section class="catalog-section">
         <div class="catalog-section-header">
             <div>
-                <h2 class="catalog-section-title">Lokasi Cabang Kami</h2>
-                <p class="catalog-section-meta">Bisa datang langsung ke toko (Takeaway) atau kirim kurir.</p>
+                <h2 class="catalog-section-title">Lokasi Cabang Pusat Kurma Al Karim</h2>
+                <p class="catalog-section-meta">Bisa datang langsung ke toko (Takeaway) atau kirim kurir setiap hari.</p>
             </div>
         </div>
         <div class="branch-grid">
             <div class="branch-card">
                 <h3><i class="fa-solid fa-location-dot" style="color:var(--cat-emerald-600);" aria-hidden="true"></i> Cabang Cianjur Kota Muka</h3>
                 <p>{{ $shop_settings['shop_address'] ?? 'Jl. Dr. Muwardi No.48, Muka, Kec. Cianjur, Kab. Cianjur, Jawa Barat 43215' }}</p>
-                <p><strong>Jam Buka:</strong> {{ $shop_settings['shop_operational_hours'] ?? 'Senin–Sabtu: 08.00–17.00' }}</p>
+                <p><strong>Jam Buka:</strong> {{ $shop_settings['shop_operational_hours'] ?? 'Setiap Hari: 08.00–20.00 WIB' }}</p>
             </div>
             <div class="branch-card">
                 <h3><i class="fa-solid fa-location-dot" style="color:var(--cat-gold-600);" aria-hidden="true"></i> Cabang Ciranjang</h3>
                 <p>Jl. Raya Cianjur–Bandung, Ciranjang, Kab. Cianjur, Jawa Barat 43282</p>
-                <p><strong>Jam Buka:</strong> {{ $shop_settings['shop_operational_hours'] ?? 'Senin–Sabtu: 08.00–17.00' }}</p>
+                <p><strong>Jam Buka:</strong> {{ $shop_settings['shop_operational_hours'] ?? 'Setiap Hari: 08.00–20.00 WIB' }}</p>
             </div>
         </div>
     </section>
@@ -2222,7 +2226,7 @@
         <div class="catalog-section-header">
             <div>
                 <h2 class="catalog-section-title">Pertanyaan Umum</h2>
-                <p class="catalog-section-meta">Informasi seputar pemesanan, pengambilan di toko, dan penyimpanan kurma.</p>
+                <p class="catalog-section-meta">Informasi seputar pemesanan, pengambilan di toko, dan penyimpanan produk.</p>
             </div>
         </div>
         <div class="faq-list">
@@ -2241,7 +2245,7 @@
                     <i class="fa-solid" :class="openFaq === 2 ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i>
                 </button>
                 <div class="faq-body" x-show="openFaq === 2" style="display:none;">
-                    Bisa. Pada Form Pengiriman, pilih <strong>Ambil di toko</strong> lalu pilih cabang tujuan (<strong>Cianjur Kota Muka</strong> atau <strong>Ciranjang</strong>) agar pesanan disiapkan terlebih dahulu.
+                    Bisa. Pada Form Pengiriman, pilih <strong>Ambil di toko</strong> lalu pilih cabang tujuan (<strong>Cianjur Kota Muka</strong> atau <strong>Ciranjang</strong>) agar pesanan disiapkan terlebih dahulu. Kedua cabang buka setiap hari pukul 08.00–20.00 WIB.
                 </div>
             </div>
             <div class="faq-item">
@@ -2250,16 +2254,16 @@
                     <i class="fa-solid" :class="openFaq === 3 ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i>
                 </button>
                 <div class="faq-body" x-show="openFaq === 3" style="display:none;">
-                    Ya, produk dengan harga grosir otomatis menampilkan badge <strong>Harga Grosir</strong> di kartu produk. Saat jumlah pembelian mencapai batas minimum, harga di keranjang otomatis menyesuaikan ke harga grosir.
+                    Ya, kami melayani pembelian grosir, reseller, maupun pembelian per dus untuk acara dan oleh-oleh haji &amp; umroh. Produk yang mendukung pembelian grosir memiliki keterangan <strong>Tersedia Harga Grosir</strong> — silakan hubungi admin kami via WhatsApp untuk penawaran terbaik.
                 </div>
             </div>
             <div class="faq-item">
                 <button type="button" class="faq-trigger" @click="openFaq = openFaq === 4 ? 0 : 4">
-                    <span>Bagaimana cara menyimpan kurma agar tetap segar?</span>
+                    <span>Bagaimana cara menyimpan produk agar tetap segar?</span>
                     <i class="fa-solid" :class="openFaq === 4 ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i>
                 </button>
                 <div class="faq-body" x-show="openFaq === 4" style="display:none;">
-                    Simpan di wadah tertutup rapat di dalam kulkas (chiller) agar kelembapan dan rasa manisnya terjaga lebih lama, terutama untuk kurma basah seperti Sukari.
+                    Simpan aneka kurma pilihan dan makanan khas Timur Tengah di wadah tertutup rapat pada tempat sejuk atau di dalam lemari pendingin (chiller) agar kesegaran, tekstur, dan rasa alaminya terjaga lebih lama.
                 </div>
             </div>
         </div>
@@ -2273,7 +2277,7 @@
 <script>
 document.addEventListener('alpine:init', () => {
     Alpine.data('catalogApp', () => {
-        let payload = { products: [], branches: {}, whatsapp: '6281234567890', initial: {} };
+        let payload = { products: [], branches: {}, whatsapp: '6282396572250', initial: {} };
         const el = document.getElementById('shop-catalog-payload');
         if (el) {
             try {
@@ -2288,7 +2292,7 @@ document.addEventListener('alpine:init', () => {
         return {
             allProducts: Array.isArray(payload.products) ? payload.products : [],
             branches: payload.branches || {},
-            catalogWhatsapp: payload.whatsapp || '6281234567890',
+            catalogWhatsapp: payload.whatsapp || '6282396572250',
             searchQuery: initial.q || '',
             activeCategory: initial.category || '',
             specialFilter: initial.filter || '',
@@ -2343,6 +2347,10 @@ document.addEventListener('alpine:init', () => {
 
             get isFiltering() {
                 return this.searchQuery.trim() !== '' || this.activeCategory !== '' || this.specialFilter !== '';
+            },
+
+            get isInteractiveView() {
+                return this.isFiltering || this.sortBy !== 'name_asc' || this.currentPage > 1;
             },
 
             get catalogSectionTitle() {
@@ -2493,28 +2501,13 @@ document.addEventListener('alpine:init', () => {
                 return (product.selling_price || 0) * grams;
             },
 
-            formatWholesaleSummary(product) {
-                if (!Array.isArray(product.price_tiers) || product.price_tiers.length === 0) return '';
-                if (product.price_unit === 'gram') {
-                    return product.price_tiers.slice(0, 3).map(t => {
-                        const min = Number(t.min_qty || 0);
-                        const label = min >= 1000 ? `${(min / 1000).toFixed(min % 1000 === 0 ? 0 : 1)} kg` : `${min}g`;
-                        return `Min. ${label}: Rp ${this.formatPrice(t.price)}/g`;
-                    }).join(' · ');
-                }
-                return product.price_tiers.slice(0, 3).map(t => {
-                    const min = Number(t.min_qty || 1);
-                    return `Min. ${min} ${product.price_unit}: Rp ${this.formatPrice(t.price)}`;
-                }).join(' · ');
-            },
-
             buildWhatsappUrl(product, selectedGrams) {
                 const qtyText = product.price_unit === 'gram'
                     ? this.getGramLabel(selectedGrams || 500)
                     : `1 ${product.price_unit}`;
 
                 const message = [
-                    'Halo Admin Pusat Kurma Cianjur, saya ingin memesan:',
+                    'Halo Admin Pusat Kurma Al Karim, saya ingin memesan:',
                     `- Produk: *${product.name}* (${qtyText})`,
                     '',
                     'Mohon konfirmasi ketersediaan, cabang pengambilan atau ongkir, dan total pembayarannya. Terima kasih.'
@@ -2535,7 +2528,6 @@ document.addEventListener('alpine:init', () => {
                         price_unit: product.price_unit,
                         image_path: product.image_path,
                         weight_grams: product.weight_grams || 500,
-                        price_tiers: product.price_tiers || null,
                         promo: product.promo || null,
                     }, qty);
                 }

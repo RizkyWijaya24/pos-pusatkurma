@@ -9,19 +9,22 @@
              :id="'{{ $idPrefix }}product-card-' + product.id"
              x-data="{ selectedGrams: 500 }">
 
-        {{-- Media Thumbnail --}}
+        {{-- Media Thumbnail (aspect-square object-cover) --}}
         <div class="catalog-card-media">
             <a :href="product.detail_url" class="catalog-card-img-link" :aria-label="'Lihat detail ' + product.name">
                 <template x-if="product.image_url">
                     <img :src="product.image_url"
-                         :alt="product.name"
+                         :alt="product.name + ' - Pusat Kurma Al Karim'"
                          class="catalog-card-img"
+                         width="400"
+                         height="400"
                          loading="lazy"
+                         decoding="async"
                          x-on:error="$el.style.display='none'; $el.nextElementSibling.style.display='flex';">
                 </template>
                 <div class="catalog-card-placeholder" :style="product.image_url ? 'display:none;' : 'display:flex;'">
                     <i class="fa-solid fa-seedling" aria-hidden="true"></i>
-                    <span>Pusat Kurma</span>
+                    <span>Pusat Kurma Al Karim</span>
                 </div>
             </a>
 
@@ -58,7 +61,7 @@
                 </button>
             </div>
 
-            {{-- Bottom Left Real-time Branch Availability Badge (Safe: No Stock Count) --}}
+            {{-- Bottom Left Safe Stock Status Badge (No Stock Count) --}}
             <div class="catalog-stock-badge"
                  :class="'catalog-stock-badge--' + getBranchStatus(product.branch_status)">
                 <span class="catalog-stock-dot" aria-hidden="true"></span>
@@ -70,11 +73,11 @@
         <div class="catalog-card-body">
             <div class="catalog-card-category" x-show="product.category" x-text="product.category"></div>
 
-            <h3 class="catalog-card-title">
+            <h3 class="catalog-card-title capitalize">
                 <a :href="product.detail_url" x-text="product.name"></a>
             </h3>
 
-            {{-- Price Block: Gram Mode vs Regular Unit --}}
+            {{-- Price Block (Retail Only — No Wholesale Tiers Leaked) --}}
             <template x-if="product.price_unit === 'gram'">
                 <div class="catalog-price-section">
                     <div class="catalog-price-main-row">
@@ -91,7 +94,6 @@
                                     @click="selectedGrams = br.qty">
                                 <span class="catalog-portion-weight" x-text="br.label"></span>
                                 <span class="catalog-portion-price" x-text="'Rp ' + formatPrice(br.price)"></span>
-                                <span class="catalog-portion-save" x-show="br.save_pct > 0" x-text="'Hemat ' + br.save_pct + '%'"></span>
                             </button>
                         </template>
                     </div>
@@ -114,13 +116,12 @@
                 </div>
             </template>
 
-            {{-- Wholesale / Tier Info --}}
-            <div class="catalog-wholesale-box" x-show="product.has_wholesale && product.price_tiers && product.price_tiers.length > 0">
+            {{-- Non-Numeric Wholesale Availability Notice --}}
+            <div class="catalog-wholesale-box" x-show="product.has_wholesale">
                 <div class="catalog-wholesale-title">
                     <i class="fa-solid fa-tags" aria-hidden="true"></i>
-                    <span>Harga Grosir</span>
+                    <span>Tersedia Harga Grosir — Tanya Admin via WA</span>
                 </div>
-                <div class="catalog-wholesale-list" x-text="formatWholesaleSummary(product)"></div>
             </div>
         </div>
 
@@ -159,118 +160,108 @@
     </article>
 @else
     @php
-        $priceUnit = (string) $product->price_unit;
-        $basePrice = (int) $product->selling_price;
-        if (isset($product->is_free_shipping)) {
-            $isFreeShipping = (bool) $product->is_free_shipping;
-        } else {
-            $freeShippingIds = json_decode($shop_settings['free_shipping_product_ids'] ?? '[]', true) ?: [];
-            $isFreeShipping = in_array((int) $product->id, array_map('intval', $freeShippingIds), true);
+        $isArr = is_array($product);
+        $pId = (int) ($isArr ? $product['id'] : $product->id);
+        $pSku = (string) ($isArr ? ($product['sku'] ?? '') : ($product->sku ?? ''));
+        $pName = (string) ($isArr ? $product['name'] : $product->name);
+        $pTitle = \Illuminate\Support\Str::title($pName);
+        $pCategory = (string) ($isArr ? ($product['category'] ?? '') : ($product->category ?? ''));
+        $priceUnit = (string) ($isArr ? $product['price_unit'] : $product->price_unit);
+        $basePrice = (int) ($isArr ? $product['selling_price'] : $product->selling_price);
+        $pImagePath = (string) ($isArr ? ($product['image_path'] ?? '') : ($product->image_path ?? ''));
+        $relImageUrl = $isArr
+            ? ($product['image_url'] ?? ($pImagePath !== '' ? '/storage/' . ltrim($pImagePath, '/') : null))
+            : ($pImagePath !== '' ? '/storage/' . ltrim($pImagePath, '/') : null);
+        $pWeightGrams = (int) ($isArr ? ($product['weight_grams'] ?? 500) : ($product->weight_grams ?? 500));
+        $pPromo = $isArr ? ($product['promo'] ?? null) : ($product->promo ?? null);
+        $pIsFeatured = isset($isFeatured)
+            ? (bool) $isFeatured
+            : (bool) ($isArr ? ($product['is_featured'] ?? false) : false);
+        $isFreeShipping = $isArr
+            ? (bool) ($product['is_free_shipping'] ?? false)
+            : (bool) ($product->is_free_shipping ?? false);
+        $hasWholesale = $isArr
+            ? (bool) ($product['has_wholesale'] ?? false)
+            : (bool) ($product->has_wholesale ?? (!empty($product->price_tiers) && is_array($product->price_tiers) && count($product->price_tiers) > 0));
+
+        $gramBreakdowns = $isArr
+            ? ($product['gram_breakdowns'] ?? [])
+            : ($product->gram_breakdowns ?? []);
+        if ($priceUnit === 'gram' && empty($gramBreakdowns)) {
+            $gramBreakdowns = [
+                ['qty' => 250, 'label' => '250g', 'price' => $basePrice * 250, 'per_gram_price' => $basePrice, 'save_pct' => 0],
+                ['qty' => 500, 'label' => '500g', 'price' => $basePrice * 500, 'per_gram_price' => $basePrice, 'save_pct' => 0],
+                ['qty' => 1000, 'label' => '1 kg', 'price' => $basePrice * 1000, 'per_gram_price' => $basePrice, 'save_pct' => 0],
+            ];
         }
 
-        if (isset($product->clean_tiers) && is_array($product->clean_tiers)) {
-            $cleanTiers = $product->clean_tiers;
-        } else {
-            $cleanTiers = [];
-            if (!empty($product->price_tiers) && is_array($product->price_tiers)) {
-                foreach ($product->price_tiers as $tier) {
-                    if (!isset($tier['price']) || $tier['price'] === '') {
-                        continue;
-                    }
-                    $cleanTiers[] = [
-                        'min_qty' => isset($tier['min_qty']) && $tier['min_qty'] !== '' ? (float) $tier['min_qty'] : null,
-                        'max_qty' => isset($tier['max_qty']) && $tier['max_qty'] !== '' ? (float) $tier['max_qty'] : null,
-                        'price' => (int) $tier['price'],
-                    ];
-                }
-                usort($cleanTiers, fn ($a, $b) => ($a['min_qty'] ?? 0) <=> ($b['min_qty'] ?? 0));
-            }
+        $branchStatusMap = $isArr
+            ? ($product['branch_status'] ?? ['cianjur' => 'available', 'ciranjang' => 'available', 'all' => 'available'])
+            : ($product->branch_status ?? ['cianjur' => 'available', 'ciranjang' => 'available', 'all' => 'available']);
+        $overallStatus = $branchStatusMap['all'] ?? 'available';
+        $overallLabel = $overallStatus === 'available'
+            ? 'Tersedia'
+            : ($overallStatus === 'low' ? 'Stok Menipis' : 'Habis');
+
+        $relDetailUrl = $isArr
+            ? ($product['detail_url'] ?? ('/shop/produk/' . rawurlencode((string) ($product['slug'] ?? $pId))))
+            : ($product->detail_url ?? $product->shop_url);
+
+        $waNumberCard = $whatsappNumber ?? preg_replace('/\D+/', '', (string) ($shop_settings['shop_whatsapp'] ?? '6282396572250'));
+        if (str_starts_with($waNumberCard, '0')) {
+            $waNumberCard = '62' . substr($waNumberCard, 1);
         }
+        $defaultQtyLabel = $priceUnit === 'gram' ? '500g' : ('1 ' . $priceUnit);
+        $ssrWaHref = 'https://wa.me/' . $waNumberCard . '?text=' . rawurlencode(
+            "Halo Admin Pusat Kurma Al Karim, saya ingin memesan:\n- Produk: *{$pTitle}* ({$defaultQtyLabel})\n\nMohon konfirmasi ketersediaan, cabang pengambilan atau ongkir, dan total pembayarannya. Terima kasih."
+        );
 
-        if (isset($product->gram_breakdowns) && is_array($product->gram_breakdowns)) {
-            $gramBreakdowns = $product->gram_breakdowns;
-        } else {
-            $gramBreakdowns = [];
-            if ($priceUnit === 'gram') {
-                $portions = [
-                    ['qty' => 250,  'label' => '250g'],
-                    ['qty' => 500,  'label' => '500g'],
-                    ['qty' => 1000, 'label' => '1 kg'],
-                ];
-                foreach ($portions as $br) {
-                    $qty = $br['qty'];
-                    $unitPrice = $basePrice;
-                    foreach ($cleanTiers as $tier) {
-                        $min = $tier['min_qty'] ?? 0.0;
-                        $max = $tier['max_qty'] ?? INF;
-                        if ($qty >= $min && $qty <= $max) {
-                            $unitPrice = (int) $tier['price'];
-                            break;
-                        }
-                    }
-                    $totalPrice = $unitPrice * $qty;
-                    $normalTotal = $basePrice * $qty;
-                    $savePct = ($normalTotal > 0 && $totalPrice < $normalTotal)
-                        ? (int) round((($normalTotal - $totalPrice) / $normalTotal) * 100)
-                        : 0;
-                    $gramBreakdowns[] = [
-                        'qty' => $qty,
-                        'label' => $br['label'],
-                        'price' => $totalPrice,
-                        'per_gram_price' => $unitPrice,
-                        'save_pct' => $savePct,
-                    ];
-                }
-            }
-        }
-
-        $branchStatusMap = $product->branch_status ?? ['cianjur' => 'available', 'ciranjang' => 'available', 'all' => 'available'];
-        $relImageUrl = $product->image_path ? '/storage/' . ltrim((string) $product->image_path, '/') : null;
-        $relDetailUrl = '/shop/product/' . $product->id;
-
+        // Safe client payload — ZERO price_tiers, ZERO cost_price, ZERO exact stock count
         $cardPayload = [
-            'id' => (int) $product->id,
-            'sku' => (string) $product->sku,
-            'name' => (string) $product->name,
-            'category' => (string) ($product->category ?? ''),
+            'id' => $pId,
+            'sku' => $pSku,
+            'name' => $pName,
+            'category' => $pCategory,
             'selling_price' => $basePrice,
             'price_unit' => $priceUnit,
-            'image_path' => (string) ($product->image_path ?? ''),
+            'image_path' => $pImagePath,
             'image_url' => $relImageUrl,
-            'weight_grams' => (int) ($product->weight_grams ?? 500),
-            'price_tiers' => $cleanTiers,
+            'weight_grams' => $pWeightGrams,
             'gram_breakdowns' => $gramBreakdowns,
-            'has_wholesale' => count($cleanTiers) > 0,
-            'promo' => $product->promo ?? null,
+            'has_wholesale' => $hasWholesale,
+            'promo' => $pPromo,
             'branch_status' => $branchStatusMap,
         ];
     @endphp
 
-    <article class="catalog-card {{ isset($isFeatured) && $isFeatured ? 'catalog-card--featured' : '' }}"
-             id="featured-card-{{ $product->id }}"
-             x-data="{ item: {{ json_encode($cardPayload) }}, selectedGrams: 500 }"
+    <article class="catalog-card {{ $pIsFeatured ? 'catalog-card--featured' : '' }} {{ $overallStatus === 'empty' ? 'catalog-card--empty' : '' }}"
+             id="{{ $idPrefix }}ssr-card-{{ $pId }}"
+             x-data="{ item: {{ json_encode($cardPayload, JSON_UNESCAPED_UNICODE) }}, selectedGrams: 500 }"
              :class="getBranchStatus(item.branch_status) === 'empty' ? 'catalog-card--empty' : ''">
 
         <div class="catalog-card-media">
-            <a href="{{ $relDetailUrl }}" class="catalog-card-img-link" aria-label="Lihat detail {{ $product->name }}">
+            <a href="{{ $relDetailUrl }}" class="catalog-card-img-link" aria-label="Lihat detail {{ $pTitle }}">
                 @if($relImageUrl)
                     <img src="{{ $relImageUrl }}"
-                         alt="{{ $product->name }}"
+                         alt="{{ $pTitle }} - Pusat Kurma Al Karim"
                          class="catalog-card-img"
+                         width="400"
+                         height="400"
                          loading="lazy"
+                         decoding="async"
                          onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                 @endif
                 <div class="catalog-card-placeholder" style="{{ $relImageUrl ? 'display:none;' : 'display:flex;' }}">
                     <i class="fa-solid fa-seedling" aria-hidden="true"></i>
-                    <span>Pusat Kurma</span>
+                    <span>Pusat Kurma Al Karim</span>
                 </div>
             </a>
 
             <div class="catalog-card-top-badges">
-                @if(!empty($product->promo['badge']))
-                    <span class="catalog-pill-badge catalog-pill-badge--promo">{{ $product->promo['badge'] }}</span>
+                @if(!empty($pPromo['badge']))
+                    <span class="catalog-pill-badge catalog-pill-badge--promo">{{ $pPromo['badge'] }}</span>
                 @endif
-                @if(isset($isFeatured) && $isFeatured)
+                @if($pIsFeatured)
                     <span class="catalog-pill-badge catalog-pill-badge--featured">Unggulan</span>
                 @endif
                 @if($isFreeShipping)
@@ -281,57 +272,54 @@
             <div class="catalog-card-quick-actions">
                 <button type="button"
                         class="catalog-icon-btn"
-                        data-wishlist-id="{{ $product->id }}"
+                        data-wishlist-id="{{ $pId }}"
                         @click.stop="handleWishlist(item)"
                         title="Simpan ke Wishlist"
-                        aria-label="Simpan {{ $product->name }} ke wishlist">
+                        aria-label="Simpan {{ $pTitle }} ke wishlist">
                     <i class="fa-regular fa-heart" aria-hidden="true"></i>
                 </button>
                 <button type="button"
                         class="catalog-icon-btn"
-                        data-compare-id="{{ $product->id }}"
+                        data-compare-id="{{ $pId }}"
                         @click.stop="handleCompare(item)"
                         title="Bandingkan Produk"
-                        aria-label="Bandingkan {{ $product->name }}">
+                        aria-label="Bandingkan {{ $pTitle }}">
                     <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
                 </button>
             </div>
 
-            <div class="catalog-stock-badge"
+            <div class="catalog-stock-badge catalog-stock-badge--{{ $overallStatus }}"
                  :class="'catalog-stock-badge--' + getBranchStatus(item.branch_status)">
                 <span class="catalog-stock-dot" aria-hidden="true"></span>
-                <span x-text="getStockStatusLabel(item.branch_status)"></span>
+                <span x-text="getStockStatusLabel(item.branch_status)">{{ $overallLabel }}</span>
             </div>
         </div>
 
         <div class="catalog-card-body">
-            @if($product->category)
-                <div class="catalog-card-category">{{ $product->category }}</div>
+            @if($pCategory !== '')
+                <div class="catalog-card-category">{{ \Illuminate\Support\Str::title($pCategory) }}</div>
             @endif
 
-            <h3 class="catalog-card-title">
-                <a href="{{ $relDetailUrl }}">{{ $product->name }}</a>
+            <h3 class="catalog-card-title capitalize">
+                <a href="{{ $relDetailUrl }}">{{ $pTitle }}</a>
             </h3>
 
             @if($priceUnit === 'gram')
                 <div class="catalog-price-section">
                     <div class="catalog-price-main-row">
-                        <span class="catalog-price-main" x-text="'Rp ' + formatPrice(getGramTotalPrice(item, selectedGrams))"></span>
-                        <span class="catalog-price-unit" x-text="'/ ' + getGramLabel(selectedGrams)"></span>
+                        <span class="catalog-price-main" x-text="'Rp ' + formatPrice(getGramTotalPrice(item, selectedGrams))">Rp {{ number_format($basePrice * 500, 0, ',', '.') }}</span>
+                        <span class="catalog-price-unit" x-text="'/ ' + getGramLabel(selectedGrams)">/ 500g</span>
                     </div>
                     <div class="catalog-price-sub">Rp {{ number_format($basePrice, 0, ',', '.') }} / gram</div>
 
                     <div class="catalog-portion-group" role="group" aria-label="Pilih porsi berat">
                         @foreach($gramBreakdowns as $br)
                             <button type="button"
-                                    class="catalog-portion-btn"
+                                    class="catalog-portion-btn {{ $br['qty'] === 500 ? 'is-active' : '' }}"
                                     :class="selectedGrams === {{ $br['qty'] }} ? 'is-active' : ''"
                                     @click="selectedGrams = {{ $br['qty'] }}">
                                 <span class="catalog-portion-weight">{{ $br['label'] }}</span>
                                 <span class="catalog-portion-price">Rp {{ number_format($br['price'], 0, ',', '.') }}</span>
-                                @if($br['save_pct'] > 0)
-                                    <span class="catalog-portion-save">Hemat {{ $br['save_pct'] }}%</span>
-                                @endif
                             </button>
                         @endforeach
                     </div>
@@ -340,11 +328,11 @@
                 <div class="catalog-price-section">
                     <div class="catalog-price-main-row">
                         <span class="catalog-price-main">
-                            Rp {{ number_format((!empty($product->promo) && $product->promo['promo_price'] < $basePrice) ? $product->promo['promo_price'] : $basePrice, 0, ',', '.') }}
+                            Rp {{ number_format((!empty($pPromo) && ($pPromo['promo_price'] ?? $basePrice) < $basePrice) ? $pPromo['promo_price'] : $basePrice, 0, ',', '.') }}
                         </span>
                         <span class="catalog-price-unit">/ {{ $priceUnit }}</span>
                     </div>
-                    @if(!empty($product->promo) && $product->promo['promo_price'] < $basePrice)
+                    @if(!empty($pPromo) && ($pPromo['promo_price'] ?? $basePrice) < $basePrice)
                         <div class="catalog-price-strike">Rp {{ number_format($basePrice, 0, ',', '.') }} / {{ $priceUnit }}</div>
                     @endif
                     @if($priceUnit === 'kg')
@@ -353,22 +341,22 @@
                 </div>
             @endif
 
-            @if(count($cleanTiers) > 0)
+            @if($hasWholesale)
                 <div class="catalog-wholesale-box">
                     <div class="catalog-wholesale-title">
                         <i class="fa-solid fa-tags" aria-hidden="true"></i>
-                        <span>Harga Grosir</span>
+                        <span>Tersedia Harga Grosir — Tanya Admin via WA</span>
                     </div>
-                    <div class="catalog-wholesale-list" x-text="formatWholesaleSummary(item)"></div>
                 </div>
             @endif
         </div>
 
         <div class="catalog-card-footer">
-            <a :href="buildWhatsappUrl(item, selectedGrams)"
+            <a href="{{ $ssrWaHref }}"
+               :href="buildWhatsappUrl(item, selectedGrams)"
                target="_blank"
                rel="noopener noreferrer"
-               class="catalog-btn catalog-btn--wa"
+               class="catalog-btn catalog-btn--wa catalog-btn--secondary-wa"
                :class="orderMode === 'takeaway' ? 'catalog-btn--primary-wa' : 'catalog-btn--secondary-wa'">
                 <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
                 <span>Pesan via WhatsApp</span>
@@ -379,14 +367,15 @@
                     Detail
                 </a>
                 <button type="button"
-                        class="catalog-btn"
+                        class="catalog-btn {{ $overallStatus === 'empty' ? 'catalog-btn--disabled' : 'catalog-btn--cart-primary' }}"
                         :class="getBranchStatus(item.branch_status) === 'empty'
                             ? 'catalog-btn--disabled'
                             : (orderMode === 'delivery' ? 'catalog-btn--cart-primary' : 'catalog-btn--cart-subtle')"
                         :disabled="getBranchStatus(item.branch_status) === 'empty'"
+                        {{ $overallStatus === 'empty' ? 'disabled' : '' }}
                         @click="addProductToCart(item, selectedGrams)">
                     <i class="fa-solid fa-cart-plus" aria-hidden="true" x-show="getBranchStatus(item.branch_status) !== 'empty'"></i>
-                    <span x-text="getBranchStatus(item.branch_status) === 'empty' ? 'Stok Habis' : '+ Keranjang'"></span>
+                    <span x-text="getBranchStatus(item.branch_status) === 'empty' ? 'Stok Habis' : '+ Keranjang'">{{ $overallStatus === 'empty' ? 'Stok Habis' : '+ Keranjang' }}</span>
                 </button>
             </div>
         </div>

@@ -1,7 +1,8 @@
 @extends('layouts.shop')
 
 @section('title', 'Form Pemesanan')
-@section('meta_description', 'Isi data pengiriman, lalu konfirmasi pesanan dan cek ongkir langsung via WhatsApp admin Pusat Kurma.')
+@section('meta_description', 'Isi data pengiriman, lalu konfirmasi pesanan dan cek ongkir langsung via WhatsApp admin Pusat Kurma Al Karim.')
+@section('meta_robots', 'noindex, nofollow')
 
 @push('styles')
 <style>

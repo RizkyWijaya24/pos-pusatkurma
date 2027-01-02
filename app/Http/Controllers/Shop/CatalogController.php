@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Shop;
 
 use App\Http\Controllers\Controller;
 use App\Models\Banner;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductReview;
 use App\Models\ProductStock;
@@ -12,6 +13,8 @@ use App\Models\StockLocation;
 use App\Support\PosCache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 
 class CatalogController extends Controller
@@ -99,9 +102,9 @@ class CatalogController extends Controller
     }
 
     /**
-     * Hitung breakdown porsi untuk produk berbasis gram dengan mempertimbangkan price_tiers.
+     * Hitung breakdown porsi eceran untuk produk berbasis gram (tanpa membocorkan tier grosir).
      */
-    private function buildGramBreakdowns(int $basePrice, array $tiers): array
+    private function buildGramBreakdowns(int $basePrice): array
     {
         $portions = [
             ['qty' => 250,  'label' => '250g', 'abbr' => '1/4 kg'],
@@ -111,68 +114,71 @@ class CatalogController extends Controller
 
         foreach ($portions as $i => $portion) {
             $qty = $portion['qty'];
-            $unitPrice = $basePrice;
-            foreach ($tiers as $tier) {
-                $min = $tier['min_qty'] !== null ? (float) $tier['min_qty'] : 0.0;
-                $max = $tier['max_qty'] !== null ? (float) $tier['max_qty'] : INF;
-                if ($qty >= $min && $qty <= $max) {
-                    $unitPrice = (int) $tier['price'];
-                    break;
-                }
-            }
-            $totalPrice = $unitPrice * $qty;
-            $normalTotal = $basePrice * $qty;
+            $totalPrice = $basePrice * $qty;
             $portions[$i]['price'] = $totalPrice;
-            $portions[$i]['per_gram_price'] = $unitPrice;
-            $portions[$i]['save_pct'] = ($normalTotal > 0 && $totalPrice < $normalTotal)
-                ? (int) round((($normalTotal - $totalPrice) / $normalTotal) * 100)
-                : 0;
+            $portions[$i]['per_gram_price'] = $basePrice;
+            $portions[$i]['save_pct'] = 0;
         }
 
         return $portions;
     }
 
     /**
-     * GET /shop — Halaman katalog produk publik (File-Cached + Auto Circuit-Breaker)
+     * Ambil peta slug kategori (lowercase name => slug) untuk URL /shop/kategori/{slug}.
+     *
+     * @return array<string, string>
      */
-    public function index(Request $request)
+    private function resolveCategorySlugMap(): array
     {
-        $search = mb_substr(trim((string) $request->get('search', $request->get('q', ''))), 0, 80);
-        $category = trim((string) $request->get('category', ''));
-        $sort = (string) $request->get('sort', 'name_asc');
-
-        $allowedSorts = ['name_asc', 'name_desc', 'price_asc', 'price_desc'];
-        if (!in_array($sort, $allowedSorts, true)) {
-            $sort = 'name_asc';
+        if (!Schema::hasTable('categories') || !Category::hasSlugColumn()) {
+            return [];
         }
 
-        $branchParam = (string) $request->get('branch', '');
-        $modeParam = (string) $request->get('mode', '');
+        return Category::query()
+            ->whereNotNull('slug')
+            ->where('slug', '!=', '')
+            ->get(['name', 'slug'])
+            ->mapWithKeys(fn ($c) => [strtolower(trim((string) $c->name)) => (string) $c->slug])
+            ->all();
+    }
 
+    /**
+     * Bangun dan cache seluruh katalog publik /shop di File Cache (0 query DB saat cache hit).
+     * Mematuhi aturan bisnis ketat:
+     * - Hanya produk aktif, aktif di shop, selling_price > 0, bukan kategori internal
+     * - Tidak pernah mengekspos cost_price, reseller_price, price_tiers (grosir), maupun angka stok pasti
+     */
+    private function getCachedShopCatalog(): ?array
+    {
         $version = PosCache::productsVersion();
-        $cacheKey = "shop_catalog_v{$version}";
-        $backupKey = 'shop_catalog_stale_backup';
+        $cacheKey = "shop_catalog_seo_v2_{$version}";
+        $backupKey = 'shop_catalog_seo_stale_backup_v2';
 
         try {
             $cached = Cache::store('file')->remember($cacheKey, 3600, function () {
                 $onlineLocation = $this->getOnlineLocation();
                 $branches = $this->resolvePublicBranches();
+                $hasSlug = Product::hasSlugColumn();
 
-                $allProducts = Product::where('is_active', true)
-                    ->where('is_active_in_shop', true)
+                $selectCols = [
+                    'id',
+                    'sku',
+                    'name',
+                    'category',
+                    'selling_price',
+                    'price_unit',
+                    'image_path',
+                    'price_tiers',
+                    'weight_grams',
+                    'is_bundle',
+                ];
+                if ($hasSlug) {
+                    $selectCols[] = 'slug';
+                }
+
+                $allProducts = Product::publicCatalog()
                     ->orderBy('name', 'asc')
-                    ->get([
-                        'id',
-                        'sku',
-                        'name',
-                        'category',
-                        'selling_price',
-                        'price_unit',
-                        'image_path',
-                        'price_tiers',
-                        'weight_grams',
-                        'is_bundle',
-                    ]);
+                    ->get($selectCols);
 
                 $bundleProducts = $allProducts->where('is_bundle', true);
                 if ($bundleProducts->isNotEmpty()) {
@@ -201,13 +207,42 @@ class CatalogController extends Controller
                 $freeShippingIds = array_map('intval', json_decode(Setting::get('free_shipping_product_ids', '[]'), true) ?: []);
                 $promoService = app(\App\Services\PromoService::class);
                 $activeAutoPromos = $promoService->getActiveAutoPromos('shop');
+                $categorySlugMap = $this->resolveCategorySlugMap();
 
                 $categories = $allProducts
                     ->pluck('category')
                     ->filter(fn ($c) => is_string($c) && trim($c) !== '')
-                    ->unique()
+                    ->map(fn ($c) => trim($c))
+                    ->unique(fn ($c) => strtolower($c))
                     ->sort()
                     ->values();
+
+                $categoryCounts = [];
+                foreach ($allProducts as $p) {
+                    $cName = trim((string) ($p->category ?? ''));
+                    if ($cName !== '') {
+                        $k = strtolower($cName);
+                        $categoryCounts[$k] = ($categoryCounts[$k] ?? 0) + 1;
+                    }
+                }
+
+                $categoryItems = [];
+                $usedCatSlugs = [];
+                foreach ($categories as $catName) {
+                    $k = strtolower($catName);
+                    $catSlug = $categorySlugMap[$k] ?? Str::slug($catName);
+                    if ($catSlug === '' || isset($usedCatSlugs[$catSlug])) {
+                        continue;
+                    }
+                    $usedCatSlugs[$catSlug] = true;
+                    $categoryItems[] = [
+                        'name' => $catName,
+                        'label' => Str::title($catName),
+                        'slug' => $catSlug,
+                        'url' => '/shop/kategori/' . rawurlencode($catSlug),
+                        'count' => (int) ($categoryCounts[$k] ?? 0),
+                    ];
+                }
 
                 $branchStatusByProduct = [];
                 $catalogProducts = [];
@@ -243,44 +278,36 @@ class CatalogController extends Controller
                     $branchStatus['all'] = $this->computeStockStatus($totalQty, (string) $product->price_unit);
                     $branchStatusByProduct[$product->id] = $branchStatus;
 
-                    $cleanTiers = [];
-                    if (!empty($product->price_tiers) && is_array($product->price_tiers)) {
-                        foreach ($product->price_tiers as $tier) {
-                            if (!isset($tier['price']) || $tier['price'] === '') {
-                                continue;
-                            }
-                            $cleanTiers[] = [
-                                'min_qty' => isset($tier['min_qty']) && $tier['min_qty'] !== '' ? (float) $tier['min_qty'] : null,
-                                'max_qty' => isset($tier['max_qty']) && $tier['max_qty'] !== '' ? (float) $tier['max_qty'] : null,
-                                'price' => (int) $tier['price'],
-                            ];
-                        }
-                        usort($cleanTiers, fn ($a, $b) => ($a['min_qty'] ?? 0) <=> ($b['min_qty'] ?? 0));
-                    }
-
+                    $hasWholesale = !empty($product->price_tiers) && is_array($product->price_tiers) && count($product->price_tiers) > 0;
                     $isFeatured = in_array((int) $product->id, $featuredIds, true);
                     $isFreeShipping = in_array((int) $product->id, $freeShippingIds, true);
                     $basePrice = (int) $product->selling_price;
                     $priceUnit = (string) $product->price_unit;
                     $resolvedPromo = $promoService->resolveProductPromo($product, $activeAutoPromos, false);
+                    $productSlug = ($hasSlug && filled($product->slug)) ? (string) $product->slug : (string) $product->id;
+                    $catNameClean = trim((string) ($product->category ?? ''));
+                    $catSlug = $catNameClean !== ''
+                        ? ($categorySlugMap[strtolower($catNameClean)] ?? Str::slug($catNameClean))
+                        : '';
 
                     $catalogProducts[] = [
                         'id' => (int) $product->id,
+                        'slug' => $productSlug,
                         'sku' => (string) $product->sku,
                         'name' => (string) $product->name,
-                        'category' => (string) ($product->category ?? ''),
+                        'category' => $catNameClean,
+                        'category_slug' => $catSlug,
                         'selling_price' => $basePrice,
                         'price_unit' => $priceUnit,
                         'image_path' => (string) ($product->image_path ?? ''),
                         'image_url' => $product->image_path ? '/storage/' . ltrim((string) $product->image_path, '/') : null,
                         'weight_grams' => (int) ($product->weight_grams ?? 500),
-                        'price_tiers' => $cleanTiers,
-                        'gram_breakdowns' => $priceUnit === 'gram' ? $this->buildGramBreakdowns($basePrice, $cleanTiers) : [],
+                        'gram_breakdowns' => $priceUnit === 'gram' ? $this->buildGramBreakdowns($basePrice) : [],
                         'is_featured' => $isFeatured,
                         'is_free_shipping' => $isFreeShipping,
-                        'has_wholesale' => count($cleanTiers) > 0,
+                        'has_wholesale' => $hasWholesale,
                         'promo' => $resolvedPromo,
-                        'detail_url' => '/shop/product/' . $product->id,
+                        'detail_url' => '/shop/produk/' . rawurlencode($productSlug),
                         'branch_status' => $branchStatus,
                     ];
                 }
@@ -302,8 +329,9 @@ class CatalogController extends Controller
                             ];
                             $product->promo = $pre['promo'] ?? null;
                             $product->is_free_shipping = $pre['is_free_shipping'] ?? false;
-                            $product->clean_tiers = $pre['price_tiers'] ?? [];
+                            $product->has_wholesale = (bool) ($pre['has_wholesale'] ?? false);
                             $product->gram_breakdowns = $pre['gram_breakdowns'] ?? [];
+                            $product->detail_url = $pre['detail_url'] ?? $product->shop_url;
                             return $product;
                         });
                 }
@@ -325,6 +353,7 @@ class CatalogController extends Controller
 
                 return compact(
                     'categories',
+                    'categoryItems',
                     'onlineLocation',
                     'featuredProducts',
                     'banners',
@@ -336,19 +365,81 @@ class CatalogController extends Controller
             });
 
             Cache::store('file')->put($backupKey, $cached, 86400);
+            return $cached;
         } catch (\Throwable $e) {
-            // Circuit-breaker: sajikan stale backup dari file lokal jika DB sedang sibuk
-            $cached = Cache::store('file')->get($backupKey);
-            if (!$cached) {
-                $whatsapp = Setting::get('shop_whatsapp', '6281234567890');
-                $shopName = Setting::get('shop_name', 'Pusat Kurma');
-                $shopPhone = Setting::get('shop_phone', $whatsapp);
-                $notice = Setting::get('shop_maintenance_notice', 'Katalog sedang sibuk. Silakan hubungi kami langsung via WhatsApp.');
-                return response()->view('shop.maintenance', compact('notice', 'whatsapp', 'shopName', 'shopPhone'), 503);
+            return Cache::store('file')->get($backupKey);
+        }
+    }
+
+    private function maintenanceResponse()
+    {
+        $whatsapp = Setting::get('shop_whatsapp', '6281234567890');
+        $shopName = Setting::get('shop_name', 'Pusat Kurma Al Karim');
+        $shopPhone = Setting::get('shop_phone', $whatsapp);
+        $notice = Setting::get('shop_maintenance_notice', 'Katalog sedang sibuk. Silakan hubungi kami langsung via WhatsApp.');
+        return response()->view('shop.maintenance', compact('notice', 'whatsapp', 'shopName', 'shopPhone'), 503);
+    }
+
+    /**
+     * GET /shop — Halaman katalog produk publik (Hybrid SSR + File-Cached + Auto Circuit-Breaker)
+     */
+    public function index(Request $request)
+    {
+        $search = mb_substr(trim((string) $request->get('search', $request->get('q', ''))), 0, 80);
+        $category = trim((string) $request->get('category', ''));
+        $sort = (string) $request->get('sort', 'name_asc');
+
+        $allowedSorts = ['name_asc', 'name_desc', 'price_asc', 'price_desc'];
+        if (!in_array($sort, $allowedSorts, true)) {
+            $sort = 'name_asc';
+        }
+
+        $branchParam = (string) $request->get('branch', '');
+        $modeParam = (string) $request->get('mode', '');
+        $filterParam = strtolower(trim((string) $request->get('filter', '')));
+
+        $cached = $this->getCachedShopCatalog();
+        if (!$cached) {
+            return $this->maintenanceResponse();
+        }
+
+        // Cocokkan kategori bila diakses via query string ?category=... agar canonical tetap bersih
+        $matchedCat = null;
+        if ($category !== '') {
+            $catLower = strtolower($category);
+            foreach ($cached['categoryItems'] ?? [] as $ci) {
+                if (strtolower($ci['name']) === $catLower || strtolower($ci['slug']) === $catLower) {
+                    $matchedCat = $ci;
+                    break;
+                }
             }
         }
 
-        $filterParam = strtolower(trim((string) $request->get('filter', '')));
+        $hasNonCanonicalQuery = $search !== ''
+            || $category !== ''
+            || $filterParam !== ''
+            || $request->has('sort')
+            || $request->has('branch')
+            || $request->has('mode');
+
+        $canonicalUrl = ($matchedCat && $search === '' && $filterParam === '')
+            ? url($matchedCat['url'])
+            : url('/shop');
+
+        $firstBannerImg = $cached['banners']->first(fn ($b) => !empty($b->image_path))?->image_path;
+        $ogImage = $firstBannerImg ? url('/storage/' . ltrim($firstBannerImg, '/')) : asset('favicon.png');
+
+        $seo = [
+            'title' => 'Katalog Aneka Kurma, Makanan Timur Tengah & Oleh-Oleh Haji',
+            'description' => 'Pusat Kurma Al Karim Cianjur menyediakan aneka kurma pilihan, makanan khas Timur Tengah, serta oleh-oleh haji & umroh. Cek ketersediaan cabang Cianjur & Ciranjang, pesan cepat via WhatsApp.',
+            'canonical' => $canonicalUrl,
+            'robots' => $hasNonCanonicalQuery ? 'noindex, follow' : 'index, follow',
+            'og_type' => 'website',
+            'og_image' => $ogImage,
+        ];
+
+        // 24 produk pertama dirender langsung via SSR agar Googlebot melihat seluruh link & data produk di HTML awal
+        $ssrInitialProducts = array_slice($cached['catalogProducts'] ?? [], 0, 24);
 
         $initialState = [
             'q' => $search,
@@ -359,64 +450,330 @@ class CatalogController extends Controller
             'mode' => in_array($modeParam, ['takeaway', 'delivery'], true) ? $modeParam : '',
         ];
 
-        return view('shop.index', array_merge($cached, compact('search', 'category', 'sort', 'initialState')));
+        return view('shop.index', array_merge($cached, compact(
+            'search',
+            'category',
+            'sort',
+            'initialState',
+            'ssrInitialProducts',
+            'seo'
+        )));
     }
 
     /**
-     * GET /shop/product/{product} — Halaman detail produk
+     * GET /shop/kategori/{slug} — Halaman kategori SSR SEO-friendly
      */
-    public function show(Product $product)
+    public function category(Request $request, string $slug)
     {
-        if (!$product->is_active || !$product->is_active_in_shop) {
+        $cached = $this->getCachedShopCatalog();
+        if (!$cached) {
+            return $this->maintenanceResponse();
+        }
+
+        $targetSlug = strtolower(trim($slug));
+        $activeCategoryItem = null;
+        foreach ($cached['categoryItems'] ?? [] as $item) {
+            if (strtolower($item['slug']) === $targetSlug) {
+                $activeCategoryItem = $item;
+                break;
+            }
+        }
+
+        if (!$activeCategoryItem) {
+            abort(404, 'Kategori tidak ditemukan.');
+        }
+
+        $catNameLower = strtolower($activeCategoryItem['name']);
+        $categoryProducts = array_values(array_filter(
+            $cached['catalogProducts'] ?? [],
+            fn ($p) => strtolower((string) ($p['category'] ?? '')) === $catNameLower
+        ));
+
+        if (empty($categoryProducts)) {
+            abort(404, 'Belum ada produk aktif pada kategori ini.');
+        }
+
+        $perPage = 24;
+        $totalItems = count($categoryProducts);
+        $totalPages = max(1, (int) ceil($totalItems / $perPage));
+        $currentPage = max(1, min($totalPages, (int) $request->query('page', 1)));
+        $pagedProducts = array_slice($categoryProducts, ($currentPage - 1) * $perPage, $perPage);
+
+        $catLabel = $activeCategoryItem['label'];
+        $baseCanonical = url('/shop/kategori/' . rawurlencode($activeCategoryItem['slug']));
+        $canonicalUrl = $currentPage > 1 ? "{$baseCanonical}?page={$currentPage}" : $baseCanonical;
+
+        $firstImg = null;
+        foreach ($categoryProducts as $cp) {
+            if (!empty($cp['image_url'])) {
+                $firstImg = url($cp['image_url']);
+                break;
+            }
+        }
+
+        $seo = [
+            'title' => "Kategori {$catLabel} — Aneka Produk Pilihan Cianjur",
+            'description' => "Jelajahi koleksi {$catLabel} pilihan di Pusat Kurma Al Karim Cianjur. Aneka kurma pilihan, makanan khas Timur Tengah, serta oleh-oleh haji & umroh. Pesan langsung via WhatsApp.",
+            'canonical' => $canonicalUrl,
+            'robots' => ($request->has('q') || $request->has('search') || $request->has('sort')) ? 'noindex, follow' : 'index, follow',
+            'og_type' => 'website',
+            'og_image' => $firstImg ?: asset('favicon.png'),
+        ];
+
+        $breadcrumbSchema = [
+            '@context' => 'https://schema.org',
+            '@type' => 'BreadcrumbList',
+            'itemListElement' => [
+                [
+                    '@type' => 'ListItem',
+                    'position' => 1,
+                    'name' => 'Katalog',
+                    'item' => url('/shop'),
+                ],
+                [
+                    '@type' => 'ListItem',
+                    'position' => 2,
+                    'name' => $catLabel,
+                    'item' => $baseCanonical,
+                ],
+            ],
+        ];
+
+        return view('shop.category', [
+            'activeCategoryItem' => $activeCategoryItem,
+            'categoryItems' => $cached['categoryItems'],
+            'categoryProducts' => $categoryProducts,
+            'pagedProducts' => $pagedProducts,
+            'currentPage' => $currentPage,
+            'totalPages' => $totalPages,
+            'totalItems' => $totalItems,
+            'whatsappNumber' => $cached['whatsappNumber'],
+            'branches' => $cached['branches'],
+            'seo' => $seo,
+            'breadcrumbSchema' => $breadcrumbSchema,
+        ]);
+    }
+
+    /**
+     * GET /shop/product/{product} — Redirect 301 permanen dari URL numerik lama ke /shop/produk/{slug}
+     */
+    public function legacyProductRedirect(string $product)
+    {
+        $hasSlug = Product::hasSlugColumn();
+        $found = ctype_digit($product)
+            ? Product::find((int) $product)
+            : ($hasSlug ? Product::where('slug', $product)->first() : null);
+
+        if (!$found || !$found->isPublicCatalogEligible()) {
             abort(404, 'Produk tidak ditemukan atau tidak tersedia.');
         }
 
-        $onlineLocation = $this->getOnlineLocation();
+        $targetSlug = ($hasSlug && filled($found->slug)) ? $found->slug : (string) $found->id;
+        return redirect()->route('shop.product.show', ['slug' => $targetSlug], 301);
+    }
 
-        if ($onlineLocation) {
-            $displayStock = $product->getStockAtLocation($onlineLocation->id);
-        } else {
-            $displayStock = $product->getTotalStock();
+    /**
+     * GET /shop/produk/{slug} — Halaman detail produk SSR SEO-friendly
+     */
+    public function show(string $slug)
+    {
+        $hasSlug = Product::hasSlugColumn();
+        $product = null;
+
+        if ($hasSlug) {
+            $product = Product::where('slug', $slug)->first();
         }
 
-        // Ambil produk terkait (kategori sama), maksimal 4
-        $relatedProducts = Product::where('category', $product->category)
-            ->where('is_active', true)
-            ->where('is_active_in_shop', true)
+        if (!$product && ctype_digit($slug)) {
+            $byId = Product::find((int) $slug);
+            if ($byId && $byId->isPublicCatalogEligible()) {
+                if ($hasSlug && filled($byId->slug) && $byId->slug !== $slug) {
+                    return redirect()->route('shop.product.show', ['slug' => $byId->slug], 301);
+                }
+                $product = $byId;
+            }
+        }
+
+        if (!$product || !$product->isPublicCatalogEligible()) {
+            abort(404, 'Produk tidak ditemukan atau tidak tersedia.');
+        }
+
+        // Hitung status ketersediaan umum dari cabang publik tanpa mengekspos angka stok pasti
+        $branches = $this->resolvePublicBranches();
+        $locationIds = collect($branches)->pluck('location_id')->filter()->values()->all();
+        $totalQty = 0.0;
+        if (!empty($locationIds)) {
+            if ($product->is_bundle) {
+                foreach ($locationIds as $locId) {
+                    $totalQty += $product->getStockAtLocation((int) $locId);
+                }
+            } else {
+                $totalQty = (float) ProductStock::where('product_id', $product->id)
+                    ->whereIn('location_id', $locationIds)
+                    ->sum('stock');
+            }
+        } else {
+            $totalQty = $product->getTotalStock();
+        }
+
+        $stockStatus = $this->computeStockStatus($totalQty, (string) $product->price_unit);
+        $isInStock = $stockStatus !== 'empty';
+        $hasWholesale = !empty($product->price_tiers) && is_array($product->price_tiers) && count($product->price_tiers) > 0;
+
+        // Promo otomatis publik (eceran)
+        $promoService = app(\App\Services\PromoService::class);
+        $activeAutoPromos = $promoService->getActiveAutoPromos('shop');
+        $productPromo = $promoService->resolveProductPromo($product, $activeAutoPromos, false);
+
+        // Slug kategori untuk breadcrumb
+        $categorySlug = null;
+        if (filled($product->category)) {
+            $catMap = $this->resolveCategorySlugMap();
+            $categorySlug = $catMap[strtolower(trim((string) $product->category))] ?? Str::slug((string) $product->category);
+        }
+
+        // Ambil produk terkait (kategori sama, lolos filter publik ketat), maksimal 4
+        $relCols = ['id', 'sku', 'name', 'category', 'selling_price', 'price_unit', 'image_path', 'weight_grams'];
+        if ($hasSlug) {
+            $relCols[] = 'slug';
+        }
+        $relatedProducts = Product::publicCatalog()
+            ->where('category', $product->category)
             ->where('id', '!=', $product->id)
             ->limit(4)
-            ->get()
-            ->map(function ($p) use ($onlineLocation) {
-                if ($onlineLocation) {
-                    $p->display_stock = $p->getStockAtLocation($onlineLocation->id);
-                } else {
-                    $p->display_stock = $p->getTotalStock();
-                }
-                return $p;
-            });
+            ->get($relCols);
 
         // Nomor WhatsApp toko (sinkron dengan pengaturan database)
-        $whatsappNumber = \App\Models\Setting::get('shop_whatsapp', '6281234567890');
+        $whatsappNumber = $this->normalizeWhatsappNumber(Setting::get('shop_whatsapp', '6281234567890'));
 
         // Ambil ulasan yang sudah disetujui (10 terbaru)
         $reviewsQuery = ProductReview::where('product_id', $product->id)->approved();
-        
         $totalReviewsCount = (clone $reviewsQuery)->count();
         $rawAvgRating = (clone $reviewsQuery)->avg('rating');
-        $avgRating = $rawAvgRating ? round((float)$rawAvgRating, 1) : null;
+        $avgRating = $rawAvgRating ? round((float) $rawAvgRating, 1) : null;
 
         $reviews = $reviewsQuery->orderByDesc('created_at')
             ->limit(10)
             ->get();
 
+        $canonicalSlug = ($hasSlug && filled($product->slug)) ? $product->slug : (string) $product->id;
+        $canonicalUrl = url('/shop/produk/' . rawurlencode($canonicalSlug));
+        $productTitle = Str::title((string) $product->name);
+        $retailPrice = (int) $product->selling_price;
+        $effectiveRetailPrice = (!empty($productPromo) && ($productPromo['promo_price'] ?? $retailPrice) < $retailPrice)
+            ? (int) $productPromo['promo_price']
+            : $retailPrice;
+
+        $metaDesc = "Beli {$productTitle} di Pusat Kurma Al Karim Cianjur dengan harga Rp "
+            . number_format($effectiveRetailPrice, 0, ',', '.')
+            . "/{$product->price_unit}. "
+            . ($isInStock ? 'Stok tersedia' : 'Hubungi admin untuk ketersediaan')
+            . ', bisa ambil di cabang Cianjur/Ciranjang atau kirim via WhatsApp.';
+
+        $absoluteImageUrl = $product->image_path
+            ? url('/storage/' . ltrim((string) $product->image_path, '/'))
+            : asset('favicon.png');
+
+        $seo = [
+            'title' => $productTitle,
+            'description' => $metaDesc,
+            'canonical' => $canonicalUrl,
+            'robots' => 'index, follow',
+            'og_type' => 'product',
+            'og_image' => $absoluteImageUrl,
+        ];
+
+        // JSON-LD Schema Product (HANYA harga eceran & status stok umum InStock/OutOfStock — tanpa HPP/grosir/angka stok)
+        $productSchema = [
+            '@context' => 'https://schema.org',
+            '@type' => 'Product',
+            'name' => $productTitle,
+            'description' => $metaDesc,
+            'sku' => (string) ($product->sku ?: ('PK-' . $product->id)),
+            'category' => (string) ($product->category ?: 'Aneka Kurma & Oleh-Oleh'),
+            'brand' => [
+                '@type' => 'Brand',
+                'name' => 'Pusat Kurma Al Karim',
+            ],
+            'offers' => [
+                '@type' => 'Offer',
+                'url' => $canonicalUrl,
+                'priceCurrency' => 'IDR',
+                'price' => $effectiveRetailPrice,
+                'availability' => $isInStock
+                    ? 'https://schema.org/InStock'
+                    : 'https://schema.org/OutOfStock',
+                'itemCondition' => 'https://schema.org/NewCondition',
+                'seller' => [
+                    '@type' => 'Organization',
+                    'name' => 'Pusat Kurma Al Karim',
+                ],
+            ],
+        ];
+
+        if ($product->image_path) {
+            $productSchema['image'] = [$absoluteImageUrl];
+        }
+
+        if ($totalReviewsCount > 0 && $avgRating !== null) {
+            $productSchema['aggregateRating'] = [
+                '@type' => 'AggregateRating',
+                'ratingValue' => $avgRating,
+                'reviewCount' => $totalReviewsCount,
+            ];
+        }
+
+        $breadcrumbItems = [
+            [
+                '@type' => 'ListItem',
+                'position' => 1,
+                'name' => 'Katalog',
+                'item' => url('/shop'),
+            ],
+        ];
+        if (filled($product->category) && $categorySlug) {
+            $breadcrumbItems[] = [
+                '@type' => 'ListItem',
+                'position' => 2,
+                'name' => Str::title((string) $product->category),
+                'item' => url('/shop/kategori/' . rawurlencode($categorySlug)),
+            ];
+            $breadcrumbItems[] = [
+                '@type' => 'ListItem',
+                'position' => 3,
+                'name' => $productTitle,
+                'item' => $canonicalUrl,
+            ];
+        } else {
+            $breadcrumbItems[] = [
+                '@type' => 'ListItem',
+                'position' => 2,
+                'name' => $productTitle,
+                'item' => $canonicalUrl,
+            ];
+        }
+
+        $breadcrumbSchema = [
+            '@context' => 'https://schema.org',
+            '@type' => 'BreadcrumbList',
+            'itemListElement' => $breadcrumbItems,
+        ];
+
         return view('shop.show', compact(
             'product',
-            'displayStock',
+            'stockStatus',
+            'isInStock',
+            'hasWholesale',
+            'productPromo',
+            'categorySlug',
             'relatedProducts',
             'whatsappNumber',
             'reviews',
             'avgRating',
-            'totalReviewsCount'
+            'totalReviewsCount',
+            'seo',
+            'productSchema',
+            'breadcrumbSchema'
         ));
     }
 
@@ -506,12 +863,11 @@ class CatalogController extends Controller
                     continue;
                 }
                 $qty = (float) $row['qty'];
-                $unitPrice = $product->getPriceForQuantity($qty);
+                $unitPrice = (int) $product->selling_price;
                 $lineTotal = (int) round($unitPrice * $qty);
                 $subtotal += $lineTotal;
 
-                $isTierApplied = $unitPrice < (int) $product->selling_price;
-                $promoData = $promoService->resolveProductPromo($product, $activeAutoPromos, $isTierApplied);
+                $promoData = $promoService->resolveProductPromo($product, $activeAutoPromos, false);
                 if ($promoData) {
                     $autoPromoDiscount += $promoService->calculateItemDiscount($promoData, $qty, $unitPrice);
                 }

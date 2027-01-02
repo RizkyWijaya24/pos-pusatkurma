@@ -1,7 +1,8 @@
 @extends('layouts.shop')
 
-@section('title', 'Lacak Pesanan — Pusat Kurma')
-@section('meta_description', 'Lacak status pesanan Anda di Pusat Kurma Cianjur menggunakan kode pesanan, nomor WhatsApp, atau email.')
+@section('title', 'Lacak Pesanan')
+@section('meta_description', 'Lacak status pesanan Anda di Pusat Kurma Al Karim menggunakan kode pesanan atau nomor WhatsApp.')
+@section('meta_robots', 'noindex, nofollow')
 
 @push('styles')
 <style>

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\ProductStock;
 use App\Models\Setting;
+use App\Models\StockLocation;
 use App\Support\PosCache;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -22,51 +23,105 @@ class PricelistController extends Controller
     private function getCachedCatalog(bool $shopOnly = false): array
     {
         $version = PosCache::productsVersion();
-        $cacheKey = 'pricelist_catalog_v1_' . $version . '_' . ($shopOnly ? 'shop' : 'all');
+        $cacheKey = 'pricelist_catalog_v2_' . $version . '_' . ($shopOnly ? 'shop' : 'all');
 
         return Cache::store('file')->remember($cacheKey, 1800, function () use ($shopOnly) {
-            $query = Product::query()
-                ->where('is_active', true)
-                ->where('selling_price', '>', 0);
+            $query = $shopOnly
+                ? Product::publicCatalog()
+                : Product::query()
+                    ->where('is_active', true)
+                    ->where('selling_price', '>', 0);
 
-            if ($shopOnly) {
-                $query->where('is_active_in_shop', true);
+            $selectCols = [
+                'id',
+                'sku',
+                'name',
+                'category',
+                'selling_price',
+                'price_unit',
+                'price_tiers',
+                'image_path',
+                'weight_grams',
+                'stock',
+                'is_bundle',
+                'is_active_in_shop',
+            ];
+            $hasSlug = Product::hasSlugColumn();
+            if ($hasSlug) {
+                $selectCols[] = 'slug';
             }
 
             $rows = $query
                 ->orderBy('category')
                 ->orderBy('name')
-                ->get([
-                    'id',
-                    'sku',
-                    'name',
-                    'category',
-                    'selling_price',
-                    'price_unit',
-                    'price_tiers',
-                    'image_path',
-                    'weight_grams',
-                    'stock',
-                    'is_active_in_shop',
-                ]);
+                ->get($selectCols);
+
+            $bundleRows = $rows->where('is_bundle', true);
+            if ($bundleRows->isNotEmpty()) {
+                $bundleRows->load('bundleItems');
+            }
 
             $productIds = $rows->pluck('id')->all();
+            if ($bundleRows->isNotEmpty()) {
+                $compIds = $bundleRows->flatMap(fn ($b) => $b->bundleItems->pluck('product_id'))->all();
+                $productIds = array_values(array_unique(array_merge($productIds, $compIds)));
+            }
+
+            // Untuk /shop/pricelist, sinkronkan ketersediaan stok dengan cabang publik /shop (Cianjur & Ciranjang)
+            $publicLocIds = [];
+            if ($shopOnly && Schema::hasTable('stock_locations')) {
+                $locations = StockLocation::where('is_active', true)->get(['id', 'name']);
+                $publicLocIds = $locations->filter(function ($loc) {
+                    $name = strtolower((string) $loc->name);
+                    return str_contains($name, 'cianjur') || str_contains($name, 'muka') || str_contains($name, 'ciranjang');
+                })->pluck('id')->values()->all();
+            }
+
+            $stockByProductLoc = [];
             $stockMap = collect();
 
             if (!empty($productIds) && Schema::hasTable('product_stocks')) {
-                $stockMap = ProductStock::whereIn('product_id', $productIds)
-                    ->selectRaw('product_id, SUM(stock) as total_stock')
-                    ->groupBy('product_id')
-                    ->pluck('total_stock', 'product_id');
+                if ($shopOnly && !empty($publicLocIds)) {
+                    $psRows = ProductStock::whereIn('product_id', $productIds)
+                        ->whereIn('location_id', $publicLocIds)
+                        ->get(['product_id', 'location_id', 'stock']);
+
+                    foreach ($psRows as $r) {
+                        $stockByProductLoc["{$r->product_id}_{$r->location_id}"] = (float) $r->stock;
+                        $stockMap[$r->product_id] = (float) ($stockMap[$r->product_id] ?? 0.0) + (float) $r->stock;
+                    }
+                } else {
+                    $stockMap = ProductStock::whereIn('product_id', $productIds)
+                        ->selectRaw('product_id, SUM(stock) as total_stock')
+                        ->groupBy('product_id')
+                        ->pluck('total_stock', 'product_id');
+                }
             }
 
             $products = [];
             $categorySet = [];
 
             foreach ($rows as $p) {
-                $rawStock = $stockMap->has($p->id)
-                    ? (float) $stockMap[$p->id]
-                    : (float) $p->getRawOriginal('stock');
+                if ($shopOnly && !empty($publicLocIds)) {
+                    if ($p->is_bundle) {
+                        $rawStock = 0.0;
+                        if ($p->bundleItems->isNotEmpty()) {
+                            foreach ($publicLocIds as $locId) {
+                                $virtual = $p->bundleItems->map(function ($bi) use ($stockByProductLoc, $locId) {
+                                    $compQty = (float) ($stockByProductLoc["{$bi->product_id}_{$locId}"] ?? 0.0);
+                                    return $bi->quantity > 0 ? floor($compQty / $bi->quantity) : 0.0;
+                                })->min();
+                                $rawStock += (float) $virtual;
+                            }
+                        }
+                    } else {
+                        $rawStock = (float) ($stockMap[$p->id] ?? 0.0);
+                    }
+                } else {
+                    $rawStock = $stockMap->has($p->id)
+                        ? (float) $stockMap[$p->id]
+                        : (float) $p->getRawOriginal('stock');
+                }
 
                 $category = trim((string) ($p->category ?: 'Lainnya'));
                 if ($category === '') {
@@ -96,8 +151,11 @@ class PricelistController extends Controller
                     $gramBreakdown = null;
                 }
 
-                $products[] = [
+                $pSlug = ($hasSlug && filled($p->slug)) ? (string) $p->slug : (string) $p->id;
+                $rowItem = [
                     'id' => (int) $p->id,
+                    'slug' => $pSlug,
+                    'detail_url' => '/shop/produk/' . rawurlencode($pSlug),
                     'sku' => (string) ($p->sku ?? ''),
                     'name' => (string) $p->name,
                     'category' => $category,
@@ -106,12 +164,15 @@ class PricelistController extends Controller
                     'display_price' => $displayPrice,
                     'display_unit' => $displayUnit,
                     'gram_breakdown' => $gramBreakdown,
-                    'price_tiers' => is_array($p->price_tiers) ? $p->price_tiers : [],
                     'image_path' => $p->image_path ? (string) $p->image_path : null,
                     'weight_grams' => (int) ($p->weight_grams ?: 500),
                     'is_ready' => $rawStock > 0,
                     'is_active_in_shop' => (bool) $p->is_active_in_shop,
                 ];
+                if (!$shopOnly) {
+                    $rowItem['price_tiers'] = is_array($p->price_tiers) ? $p->price_tiers : [];
+                }
+                $products[] = $rowItem;
             }
 
             $categories = array_keys($categorySet);
@@ -233,7 +294,16 @@ class PricelistController extends Controller
     {
         $catalog = $this->getCachedCatalog(true);
         $profile = Setting::shopProfile();
-        $whatsapp = (string) Setting::get('shop_whatsapp', $profile['phone'] ?? '6281234567890');
+        $whatsapp = (string) Setting::get('shop_whatsapp', $profile['phone'] ?? '6282396572250');
+
+        $seo = [
+            'title' => 'Daftar Harga (Pricelist) Katalog /shop',
+            'description' => 'Daftar harga resmi produk katalog /shop Pusat Kurma Al Karim Cianjur — aneka kurma pilihan, makanan khas Timur Tengah, serta oleh-oleh haji & umroh. Cek status ready dan unduh PDF A4.',
+            'canonical' => url('/shop/pricelist'),
+            'robots' => 'index, follow',
+            'og_type' => 'website',
+            'og_image' => asset('favicon.png'),
+        ];
 
         return view('shop.pricelist', [
             'products' => $catalog['products'],
@@ -241,6 +311,7 @@ class PricelistController extends Controller
             'updatedAt' => $catalog['updated_at'],
             'profile' => $profile,
             'whatsapp' => $whatsapp,
+            'seo' => $seo,
         ]);
     }
 

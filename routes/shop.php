@@ -5,14 +5,26 @@
 
 use App\Http\Controllers\Shop\CatalogController;
 use App\Http\Controllers\Shop\ShippingController;
+use App\Http\Controllers\Shop\SitemapController;
 use Illuminate\Support\Facades\Route;
 
+// Sitemap XML dinamis (stateless & file-cached)
+Route::get('/sitemap.xml', [SitemapController::class, 'index'])
+    ->withoutMiddleware('web')
+    ->name('sitemap.xml');
+
 Route::middleware('shop.enabled')->prefix('shop')->name('shop.')->group(function () {
-    // Halaman katalog produk
+    // Halaman katalog produk (Hybrid SSR)
     Route::get('/', [CatalogController::class, 'index'])->name('index');
 
-    // Halaman detail produk
-    Route::get('/product/{product}', [CatalogController::class, 'show'])->name('product.show');
+    // Halaman kategori produk (SSR berbasis slug)
+    Route::get('/kategori/{slug}', [CatalogController::class, 'category'])->name('category.show');
+
+    // Halaman detail produk (SSR berbasis slug)
+    Route::get('/produk/{slug}', [CatalogController::class, 'show'])->name('product.show');
+
+    // Redirect 301 permanen dari URL legacy /shop/product/{id} ke /shop/produk/{slug}
+    Route::get('/product/{product}', [CatalogController::class, 'legacyProductRedirect'])->name('product.legacy');
 
     // Halaman checkout formulir alamat pengiriman
     Route::get('/checkout', [CatalogController::class, 'checkout'])->name('checkout');
@@ -83,5 +95,5 @@ Route::get('/', function () {
         return response()->view('shop.maintenance', compact('notice', 'whatsapp', 'shopName', 'shopPhone'), 503);
     }
 
-    return redirect('/shop');
+    return redirect('/shop', 301);
 })->name('home');

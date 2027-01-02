@@ -1,13 +1,40 @@
 User-agent: *
+Allow: /shop
+Allow: /shop/kategori/
+Allow: /shop/produk/
+Allow: /storage/products/
+Allow: /storage/banners/
+
+# Blokir rute POS, Admin, Owner, Kasir & Auth Internal
 Disallow: /admin
 Disallow: /kasir
 Disallow: /owner
+Disallow: /dashboard
 Disallow: /login
 Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /profile
+Disallow: /budget-planner
+Disallow: /pricelist
+Disallow: /tour-leader
+Disallow: /struk
+Disallow: /notifications
+Disallow: /leave-impersonate
+
+# Blokir endpoint transaksi & filter pencarian non-kanonis
 Disallow: /shop/checkout
 Disallow: /shop/track
 Disallow: /shop/chatbot
+Disallow: /shop/order/
+Disallow: /shop/promo/
+Disallow: /shop/shipping/
+Disallow: /shop/coupon/
+Disallow: /shop/referral/
+Disallow: /*?q=
+Disallow: /*?search=
 
+# Blokir bot scraper berat untuk menjaga stabilitas shared hosting
 User-agent: GPTBot
 Disallow: /
 
@@ -31,3 +58,5 @@ Disallow: /
 
 User-agent: DotBot
 Disallow: /
+
+Sitemap: https://pos.pusatkurmacianjur.my.id/sitemap.xml

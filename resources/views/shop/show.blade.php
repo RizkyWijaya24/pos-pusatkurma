@@ -1,7 +1,13 @@
 @extends('layouts.shop')
 
-@section('title', $product->name)
-@section('meta_description', 'Beli ' . $product->name . ' harga Rp ' . number_format($product->selling_price,0,',','.') . ' per ' . $product->price_unit . '. Tersedia di Pusat Kurma Cianjur dengan kualitas premium terjamin.')
+@push('structured_data')
+    @if(!empty($productSchema))
+        <script type="application/ld+json">{!! json_encode($productSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
+    @endif
+    @if(!empty($breadcrumbSchema))
+        <script type="application/ld+json">{!! json_encode($breadcrumbSchema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
+    @endif
+@endpush
 
 @push('styles')
 <style>
@@ -98,6 +104,7 @@
         font-weight: 700;
         color: var(--clr-primary-dark);
         line-height: 1.2;
+        text-transform: capitalize;
         margin-bottom: 8px;
     }
     .info-sku { font-size: 13px; color: var(--clr-text-muted); margin-bottom: 20px; }
@@ -291,7 +298,7 @@
     .card-img-placeholder i { font-size:40px;opacity:.7; }
     .badge-category { position:absolute;top:10px;right:10px;background:rgba(0,0,0,.5);backdrop-filter:blur(8px);color:#fff;font-size:10px;font-weight:600;padding:3px 9px;border-radius:99px; }
     .card-body { padding: 14px; flex: 1; display: flex; flex-direction: column; gap: 6px; }
-    .card-name { font-size:15px;font-weight:700;color:var(--clr-text);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden; }
+    .card-name { font-size:15px;font-weight:700;color:var(--clr-text);line-height:1.35;text-transform:capitalize;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden; }
     .card-price-row { display:flex;align-items:baseline;gap:6px; }
     .card-price { font-size:17px;font-weight:800;color:var(--clr-primary);font-feature-settings:"tnum"; }
     .card-price-unit { font-size:12px;color:var(--clr-text-muted); }
@@ -526,17 +533,22 @@
 @section('content')
 
 {{-- Breadcrumb --}}
-<div class="breadcrumb-wrap">
+@php
+    $productDisplayName = \Illuminate\Support\Str::title((string) $product->name);
+    $categoryDisplayName = filled($product->category) ? \Illuminate\Support\Str::title((string) $product->category) : null;
+    $categoryHref = $categorySlug ? url('/shop/kategori/' . rawurlencode($categorySlug)) : route('shop.index');
+@endphp
+<nav class="breadcrumb-wrap" aria-label="Breadcrumb">
     <ol class="breadcrumb">
         <li><a href="{{ route('shop.index') }}">Katalog</a></li>
-        <li class="breadcrumb-sep"><i class="fa-solid fa-chevron-right" style="font-size:10px;"></i></li>
-        @if($product->category)
-            <li><a href="{{ route('shop.index', ['category' => $product->category]) }}">{{ $product->category }}</a></li>
-            <li class="breadcrumb-sep"><i class="fa-solid fa-chevron-right" style="font-size:10px;"></i></li>
+        <li class="breadcrumb-sep" aria-hidden="true"><i class="fa-solid fa-chevron-right" style="font-size:10px;"></i></li>
+        @if($categoryDisplayName)
+            <li><a href="{{ $categoryHref }}">{{ $categoryDisplayName }}</a></li>
+            <li class="breadcrumb-sep" aria-hidden="true"><i class="fa-solid fa-chevron-right" style="font-size:10px;"></i></li>
         @endif
-        <li style="color:var(--clr-text);font-weight:600;">{{ Str::limit($product->name, 40) }}</li>
+        <li style="color:var(--clr-text);font-weight:600;text-transform:capitalize;">{{ Str::limit($productDisplayName, 48) }}</li>
     </ol>
-</div>
+</nav>
 
 {{-- Product Detail --}}
 <section class="product-detail-section">
@@ -547,24 +559,33 @@
             <div class="gallery-main" id="product-main-image">
                 @if($product->image_path)
                     <img src="{{ asset('storage/' . $product->image_path) }}"
-                         alt="{{ $product->name }}"
+                         alt="{{ $productDisplayName }} - Pusat Kurma Al Karim"
+                         width="600"
+                         height="600"
+                         loading="eager"
+                         fetchpriority="high"
                          id="main-product-img"
                          onerror="this.style.display='none'; this.parentElement.querySelector('.gallery-main-placeholder').style.display='flex';">
                 @endif
                 <div class="gallery-main-placeholder" style="{{ $product->image_path ? 'display: none;' : '' }}">
-                    <i class="fa-solid fa-seedling"></i>
-                    <span>Pusat Kurma Cianjur</span>
+                    <i class="fa-solid fa-seedling" aria-hidden="true"></i>
+                    <span>Pusat Kurma Al Karim</span>
                 </div>
 
                 <div class="gallery-badges-overlay">
-                    @if(!empty($product->price_tiers) && count($product->price_tiers) > 1)
-                        <span class="badge badge-wholesale">
-                            <i class="fa-solid fa-tags" style="font-size:10px;"></i> Harga Grosir
+                    @if(!empty($productPromo['badge']))
+                        <span class="badge" style="background:#be123c;color:#fff;">
+                            <i class="fa-solid fa-bolt" style="font-size:9px;" aria-hidden="true"></i> {{ $productPromo['badge'] }}
                         </span>
                     @endif
-                    @if($displayStock > 0 && $displayStock <= 10)
-                        <span class="badge" style="background:#ef4444;color:#fff;">
-                            <i class="fa-solid fa-fire" style="font-size:9px;"></i> Hampir Habis
+                    @if(!empty($hasWholesale))
+                        <span class="badge badge-wholesale">
+                            <i class="fa-solid fa-tags" style="font-size:10px;" aria-hidden="true"></i> Tersedia Harga Grosir
+                        </span>
+                    @endif
+                    @if(($stockStatus ?? 'available') === 'low')
+                        <span class="badge" style="background:#d97706;color:#fff;">
+                            <i class="fa-solid fa-fire" style="font-size:9px;" aria-hidden="true"></i> Stok Terbatas
                         </span>
                     @endif
                 </div>
@@ -573,12 +594,12 @@
             {{-- Trust badges --}}
             <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px;">
                 @foreach([
-                    ['fa-shield-halved', 'Kualitas Terjamin', 'Kurma pilihan grade A'],
+                    ['fa-shield-halved', 'Kualitas Terjamin', 'Produk pilihan terjaga'],
                     ['fa-truck-fast', 'Pengiriman Cepat', 'Seluruh Indonesia'],
-                    ['fa-headset', 'Layanan 24/7', 'WhatsApp responsif'],
+                    ['fa-headset', 'Layanan Responsif', 'Buka 08.00–20.00 WIB'],
                 ] as $trust)
                     <div style="text-align:center;padding:14px 8px;background:var(--clr-surface);border:1px solid var(--clr-border);border-radius:var(--radius-md);">
-                        <i class="fa-solid {{ $trust[0] }}" style="font-size:22px;color:var(--clr-primary);margin-bottom:6px;display:block;"></i>
+                        <i class="fa-solid {{ $trust[0] }}" aria-hidden="true" style="font-size:22px;color:var(--clr-primary);margin-bottom:6px;display:block;"></i>
                         <div style="font-size:12px;font-weight:700;color:var(--clr-text);margin-bottom:2px;">{{ $trust[1] }}</div>
                         <div style="font-size:11px;color:var(--clr-text-muted);">{{ $trust[2] }}</div>
                     </div>
@@ -588,84 +609,76 @@
 
         {{-- ─── Right: Info ─── --}}
         <div class="product-info">
-            @if($product->category)
-                <div class="info-category">
-                    <i class="fa-solid fa-tag"></i> {{ $product->category }}
-                </div>
+            @if($categoryDisplayName)
+                <a href="{{ $categoryHref }}" class="info-category">
+                    <i class="fa-solid fa-tag" aria-hidden="true"></i> {{ $categoryDisplayName }}
+                </a>
             @endif
 
-            <h1 class="info-name" id="product-name-title">{{ $product->name }}</h1>
+            <h1 class="info-name capitalize" id="product-name-title">{{ $productDisplayName }}</h1>
             <div class="info-sku">SKU: <span>{{ $product->sku ?? 'N/A' }}</span></div>
 
-            {{-- Price Card --}}
+            {{-- Price Card (Retail Only — Zero Wholesale Tiers / Cost Price Leaked) --}}
             @php
-                $basePrice  = $product->selling_price;
-                $priceUnit  = $product->price_unit;
-                $hasTiers   = !empty($product->price_tiers) && count($product->price_tiers) > 1;
+                $basePrice = (int) $product->selling_price;
+                $priceUnit = (string) $product->price_unit;
+                $hasActivePromo = !empty($productPromo) && (($productPromo['promo_price'] ?? $basePrice) < $basePrice);
+                $displayRetailPrice = $hasActivePromo ? (int) $productPromo['promo_price'] : $basePrice;
 
-                // === Hitung breakdown harga untuk gram ===
                 $showBreakdowns = [];
                 if ($priceUnit === 'gram') {
                     $portionSizes = [250, 500, 1000, 2000];
                     $portionLabels = [250 => '250g', 500 => '500g', 1000 => '1 kg', 2000 => '2 kg'];
                     $portionAbbr  = [250 => '¼ kg', 500 => '½ kg', 1000 => '1 kg penuh', 2000 => '2 kg'];
                     foreach ($portionSizes as $qty) {
-                        $price = $basePrice;
-                        if ($hasTiers) {
-                            foreach ($product->price_tiers as $tier) {
-                                $min = floatval($tier['min_qty'] ?? 0);
-                                $max = isset($tier['max_qty']) && $tier['max_qty'] !== '' ? floatval($tier['max_qty']) : INF;
-                                if ($qty >= $min && $qty <= $max) {
-                                    $price = intval($tier['price']);
-                                    break;
-                                }
-                            }
-                        }
-                        $total = $price * $qty;
-                        $normalTotal = $basePrice * $qty;
-                        $savePct = ($normalTotal > 0 && $total < $normalTotal)
-                            ? round((($normalTotal - $total) / $normalTotal) * 100) : 0;
                         $showBreakdowns[] = [
-                            'qty'      => $qty,
-                            'label'    => $portionLabels[$qty],
-                            'abbr'     => $portionAbbr[$qty],
-                            'price'    => $price,
-                            'total'    => $total,
-                            'save_pct' => $savePct,
+                            'qty'   => $qty,
+                            'label' => $portionLabels[$qty],
+                            'abbr'  => $portionAbbr[$qty],
+                            'price' => $basePrice,
+                            'total' => $basePrice * $qty,
                         ];
                     }
                 }
 
-                // kg: harga setengah kg
                 $kgHalfPrice = ($priceUnit === 'kg') ? (int) round($basePrice / 2) : null;
+                $directWaMsg = "Halo Admin Pusat Kurma Al Karim, saya ingin memesan *{$productDisplayName}*. Mohon info ketersediaan & total pembayarannya. Terima kasih.";
+                $directWaUrl = 'https://wa.me/' . $whatsappNumber . '?text=' . rawurlencode($directWaMsg);
+                $wholesaleWaMsg = "Halo Admin Pusat Kurma Al Karim, saya ingin menanyakan penawaran harga grosir untuk *{$productDisplayName}*. Terima kasih.";
+                $wholesaleWaUrl = 'https://wa.me/' . $whatsappNumber . '?text=' . rawurlencode($wholesaleWaMsg);
             @endphp
 
             <div class="price-card" id="product-price-card">
                 <div class="price-label">
                     @if($priceUnit === 'gram') Harga Eceran per Gram
-                    @elseif($priceUnit === 'kg') Harga per Kilogram
-                    @elseif($priceUnit === 'pack') Harga per Pack
+                    @elseif($priceUnit === 'kg') Harga Eceran per Kilogram
+                    @elseif($priceUnit === 'pack') Harga Eceran per Pack
                     @else Harga Eceran @endif
                 </div>
                 <div>
-                    <span class="price-main">Rp {{ number_format($basePrice, 0, ',', '.') }}</span>
+                    <span class="price-main">Rp {{ number_format($displayRetailPrice, 0, ',', '.') }}</span>
                     <span class="price-unit">/ {{ $priceUnit }}</span>
                 </div>
-                @if($hasTiers)
-                    <div class="price-wholesale-note">
-                        <i class="fa-solid fa-tags"></i>
-                        Harga grosir tersedia — lihat tabel di bawah
+                @if($hasActivePromo)
+                    <div style="font-size:13px;opacity:.75;text-decoration:line-through;margin-top:4px;">
+                        Rp {{ number_format($basePrice, 0, ',', '.') }} / {{ $priceUnit }}
                     </div>
+                @endif
+                @if(!empty($hasWholesale))
+                    <a href="{{ $wholesaleWaUrl }}" target="_blank" rel="noopener noreferrer" class="price-wholesale-note">
+                        <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+                        Tersedia harga grosir — Hubungi Admin via WhatsApp
+                    </a>
                 @endif
             </div>
 
             @php
                 $freeShippingIds = json_decode($shop_settings['free_shipping_product_ids'] ?? '[]', true) ?: [];
-                $isFreeShipping = in_array($product->id, $freeShippingIds);
+                $isFreeShipping = in_array((int) $product->id, array_map('intval', $freeShippingIds), true);
             @endphp
             @if($isFreeShipping)
                 <div style="margin-bottom:20px;padding:12px 16px;background:linear-gradient(135deg, rgba(5,150,105,.1), rgba(16,185,129,.15));border:1.5px solid #059669;border-radius:12px;display:flex;align-items:center;gap:12px;color:#065f46;">
-                    <i class="fa-solid fa-truck-fast" style="font-size:24px;color:#059669;"></i>
+                    <i class="fa-solid fa-truck-fast" aria-hidden="true" style="font-size:24px;color:#059669;"></i>
                     <div>
                         <div style="font-weight:800;font-size:14px;">Gratis Ongkos Kirim!</div>
                         <div style="font-size:12px;color:var(--clr-text-muted);">Produk ini bebas ongkos kirim (syarat &amp; ketentuan berlaku saat konfirmasi admin WA).</div>
@@ -673,12 +686,12 @@
                 </div>
             @endif
 
-            {{-- === BREAKDOWN HARGA GRAM === --}}
+            {{-- === BREAKDOWN HARGA GRAM (ECERAN) === --}}
             @if($priceUnit === 'gram' && count($showBreakdowns) > 0)
                 <div style="margin-bottom:20px;">
                     <div style="font-size:12px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--clr-text-muted);margin-bottom:10px;">
-                        <i class="fa-solid fa-scale-balanced" style="color:var(--clr-primary);"></i>
-                        Perbandingan Harga per Porsi
+                        <i class="fa-solid fa-scale-balanced" aria-hidden="true" style="color:var(--clr-primary);"></i>
+                        Pilihan Porsi Pembelian
                     </div>
                     <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
                         @foreach($showBreakdowns as $br)
@@ -695,11 +708,6 @@
                                 <div style="font-size:10px;color:var(--clr-text-muted);margin-bottom:5px;">{{ $br['abbr'] }}</div>
                                 <div style="font-size:18px;font-weight:900;color:var(--clr-primary);font-feature-settings:'tnum';">Rp {{ number_format($br['total'], 0, ',', '.') }}</div>
                                 <div style="font-size:10px;color:var(--clr-text-muted);">(Rp {{ number_format($br['price'], 0, ',', '.') }}/gram)</div>
-                                @if($br['save_pct'] > 0)
-                                    <div style="margin-top:4px;font-size:10px;font-weight:700;color:#059669;background:rgba(5,150,105,.1);border-radius:99px;padding:2px 8px;display:inline-block;">
-                                        Hemat {{ $br['save_pct'] }}%
-                                    </div>
-                                @endif
                             </div>
                         @endforeach
                     </div>
@@ -709,7 +717,7 @@
             @elseif($priceUnit === 'kg' && $kgHalfPrice)
                 <div style="margin-bottom:20px;padding:14px;background:var(--clr-surface-2);border-radius:10px;border:1px solid var(--clr-border);">
                     <div style="font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--clr-text-muted);margin-bottom:8px;">
-                        <i class="fa-solid fa-weight-scale" style="color:var(--clr-primary);"></i> Tersedia juga
+                        <i class="fa-solid fa-weight-scale" aria-hidden="true" style="color:var(--clr-primary);"></i> Tersedia juga
                     </div>
                     <div style="display:flex;gap:8px;">
                         <div style="flex:1;padding:10px;background:var(--clr-surface);border:1.5px solid var(--clr-border);border-radius:8px;text-align:center;">
@@ -727,16 +735,16 @@
                 </div>
             @endif
 
-            {{-- Stock indicator --}}
+            {{-- Safe Stock Indicator (Status Umum Only — Tanpa Angka Stok Pasti) --}}
             @php
-                $stockClass  = $displayStock > 20 ? 'available' : ($displayStock > 0 ? 'low' : 'empty');
-                $stockIcon   = $displayStock > 20 ? 'fa-circle-check' : ($displayStock > 0 ? 'fa-triangle-exclamation' : 'fa-circle-xmark');
-                $stockMsg    = $displayStock > 20
-                    ? 'Stok tersedia'
-                    : ($displayStock > 0 ? "Stok hampir habis (±{$displayStock} {$product->price_unit})" : 'Stok saat ini habis – hubungi kami untuk pre-order');
+                $safeStatus = $stockStatus ?? 'available';
+                $stockIcon  = $safeStatus === 'available' ? 'fa-circle-check' : ($safeStatus === 'low' ? 'fa-triangle-exclamation' : 'fa-circle-xmark');
+                $stockMsg   = $safeStatus === 'available'
+                    ? 'Stok tersedia — siap ambil di toko atau kirim kurir'
+                    : ($safeStatus === 'low' ? 'Stok terbatas — segera pesan via WhatsApp atau keranjang' : 'Stok saat ini habis — hubungi admin kami untuk informasi ketersediaan');
             @endphp
-            <div class="stock-indicator {{ $stockClass }}" id="product-stock-indicator">
-                <i class="fa-solid {{ $stockIcon }} stock-icon"></i>
+            <div class="stock-indicator {{ $safeStatus }}" id="product-stock-indicator">
+                <i class="fa-solid {{ $stockIcon }} stock-icon" aria-hidden="true"></i>
                 <span>{{ $stockMsg }}</span>
             </div>
 
@@ -745,7 +753,6 @@
                 <label style="font-size: 13px; font-weight: 600; color: var(--clr-text-muted); display: block; margin-bottom: 8px;">Kuantitas:</label>
 
                 @if($priceUnit === 'gram')
-                {{-- Pilihan porsi gram dalam bentuk tombol --}}
                 <div x-data="{ detailQty: 500 }">
                     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
                         @foreach([250 => '250g', 500 => '500g', 1000 => '1 kg', 2000 => '2 kg'] as $gQty => $gLabel)
@@ -762,47 +769,50 @@
                     <div style="font-size:12px;color:var(--clr-text-muted);margin-bottom:10px;">
                         Total: <strong x-text="'Rp ' + ({{ $basePrice }} * detailQty).toLocaleString('id-ID')" style="color:var(--clr-primary);"></strong>
                     </div>
-                    <button @click="addToCart({
+                    <button type="button"
+                            @click="addToCart({
                                 id: {{ $product->id }},
-                                sku: '{{ $product->sku }}',
-                                name: '{{ addslashes($product->name) }}',
+                                sku: '{{ addslashes((string) $product->sku) }}',
+                                name: '{{ addslashes($productDisplayName) }}',
                                 selling_price: {{ $basePrice }},
                                 price_unit: '{{ $priceUnit }}',
                                 image_path: '{{ $product->image_path }}',
                                 weight_grams: {{ $product->weight_grams ?? 500 }},
-                                price_tiers: {{ json_encode($product->price_tiers) }}
+                                promo: {{ json_encode($productPromo ?? null) }}
                             }, detailQty)"
+                            {{ !($isInStock ?? true) ? 'disabled' : '' }}
                             class="btn-order-wa"
-                            style="width:100%;height:50px;background:var(--clr-primary);margin:0;box-shadow:0 4px 14px rgba(6,95,70,.25);cursor:pointer;"
+                            style="width:100%;height:50px;background:{{ ($isInStock ?? true) ? 'var(--clr-primary)' : '#9ca3af' }};margin:0;box-shadow:0 4px 14px rgba(6,95,70,.25);cursor:{{ ($isInStock ?? true) ? 'pointer' : 'not-allowed' }};"
                             id="product-add-cart-detail-btn">
-                        <i class="fa-solid fa-cart-plus" style="font-size:18px;"></i>
-                        Tambah ke Keranjang
+                        <i class="fa-solid fa-cart-plus" aria-hidden="true" style="font-size:18px;"></i>
+                        {{ ($isInStock ?? true) ? 'Tambah ke Keranjang' : 'Stok Habis' }}
                     </button>
                 </div>
 
                 @else
-                {{-- Kuantitas normal (angka) untuk kg / pack / pcs --}}
                 <div x-data="{ detailQty: 1 }" style="display: flex; gap: 12px; align-items: center; max-width: 100%; flex-wrap: wrap;">
                     <div class="cart-qty-control" style="height: 48px; border: 1.5px solid var(--clr-border);">
-                        <button class="cart-qty-btn" style="width: 36px; height: 100%; font-size: 16px;" @click="if(detailQty > 1) detailQty--">-</button>
-                        <input type="text" class="cart-qty-val" style="width: 48px; height: 100%; font-size: 15px; font-weight: 700;" :value="detailQty" @change="detailQty = Math.max(1, parseFloat($event.target.value) || 1)">
-                        <button class="cart-qty-btn" style="width: 36px; height: 100%; font-size: 16px;" @click="detailQty++">+</button>
+                        <button type="button" class="cart-qty-btn" style="width: 36px; height: 100%; font-size: 16px;" @click="if(detailQty > 1) detailQty--">-</button>
+                        <input type="text" class="cart-qty-val" style="width: 48px; height: 100%; font-size: 15px; font-weight: 700;" :value="detailQty" @change="detailQty = Math.max(1, parseFloat($event.target.value) || 1)" aria-label="Jumlah pembelian">
+                        <button type="button" class="cart-qty-btn" style="width: 36px; height: 100%; font-size: 16px;" @click="detailQty++">+</button>
                     </div>
-                    <button @click="addToCart({
+                    <button type="button"
+                            @click="addToCart({
                                 id: {{ $product->id }},
-                                sku: '{{ $product->sku }}',
-                                name: '{{ addslashes($product->name) }}',
+                                sku: '{{ addslashes((string) $product->sku) }}',
+                                name: '{{ addslashes($productDisplayName) }}',
                                 selling_price: {{ $basePrice }},
                                 price_unit: '{{ $priceUnit }}',
                                 image_path: '{{ $product->image_path }}',
                                 weight_grams: {{ $product->weight_grams ?? 500 }},
-                                price_tiers: {{ json_encode($product->price_tiers) }}
+                                promo: {{ json_encode($productPromo ?? null) }}
                             }, detailQty)"
+                            {{ !($isInStock ?? true) ? 'disabled' : '' }}
                             class="btn-order-wa"
-                            style="flex: 1; height: 48px; background: var(--clr-primary); margin: 0; box-shadow: 0 4px 14px rgba(6,95,70,.25); cursor: pointer; min-width: 180px;"
+                            style="flex: 1; height: 48px; background: {{ ($isInStock ?? true) ? 'var(--clr-primary)' : '#9ca3af' }}; margin: 0; box-shadow: 0 4px 14px rgba(6,95,70,.25); cursor: {{ ($isInStock ?? true) ? 'pointer' : 'not-allowed' }}; min-width: 180px;"
                             id="product-add-cart-detail-btn">
-                        <i class="fa-solid fa-cart-plus" style="font-size:18px;"></i>
-                        Tambah ke Keranjang
+                        <i class="fa-solid fa-cart-plus" aria-hidden="true" style="font-size:18px;"></i>
+                        {{ ($isInStock ?? true) ? 'Tambah ke Keranjang' : 'Stok Habis' }}
                     </button>
                 </div>
                 @endif
@@ -810,100 +820,49 @@
 
             {{-- Action Buttons --}}
             <div class="action-buttons">
-                <button @click="isOpen = true"
+                <a href="{{ $directWaUrl }}"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="btn-order-wa"
+                   id="product-direct-wa-btn">
+                    <i class="fa-brands fa-whatsapp" aria-hidden="true" style="font-size:20px;"></i>
+                    Pesan Langsung via WhatsApp
+                </a>
+                <button type="button"
+                        @click="isOpen = true"
                         class="btn-back-catalog"
                         style="background: var(--clr-surface-2); border-color: var(--clr-border); color: var(--clr-text); width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; cursor: pointer;"
                         id="product-open-cart-btn">
-                    <i class="fa-solid fa-basket-shopping"></i> Lihat Keranjang Belanja
+                    <i class="fa-solid fa-basket-shopping" aria-hidden="true"></i> Lihat Keranjang Belanja
                 </button>
                 <a href="{{ route('shop.index') }}" class="btn-back-catalog" id="back-to-catalog-btn" style="width: 100%; text-align: center; height: 44px; display: flex; align-items: center; justify-content: center;">
-                    <i class="fa-solid fa-arrow-left"></i> Kembali ke Katalog
+                    <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Kembali ke Katalog
                 </a>
             </div>
 
             {{-- Info Chips --}}
             <div class="info-chips">
                 <div class="info-chip">
-                    <i class="fa-solid fa-box"></i>
+                    <i class="fa-solid fa-box" aria-hidden="true"></i>
                     Satuan: {{ $product->price_unit }}
                 </div>
-                @if($product->category)
-                    <div class="info-chip">
-                        <i class="fa-solid fa-layer-group"></i>
-                        Kategori: {{ $product->category }}
-                    </div>
+                @if($categoryDisplayName)
+                    <a href="{{ $categoryHref }}" class="info-chip">
+                        <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+                        Kategori: {{ $categoryDisplayName }}
+                    </a>
                 @endif
                 <div class="info-chip">
-                    <i class="fa-solid fa-shield-halved"></i>
+                    <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
                     Kualitas Terjamin
                 </div>
                 <div class="info-chip">
-                    <i class="fa-brands fa-whatsapp"></i>
+                    <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
                     Order via WA
                 </div>
             </div>
         </div>
     </div>
-
-    {{-- ─── Pricing Tiers Table ─── --}}
-    @if(!empty($product->price_tiers) && count($product->price_tiers) > 1)
-        <div style="max-width:1280px;margin:48px auto 0;padding:0;">
-            <div class="tiers-section" id="pricing-tiers-table">
-                <div class="tiers-header">
-                    <i class="fa-solid fa-tags"></i>
-                    <h3>Tabel Harga Grosir</h3>
-                </div>
-                <table class="tiers-table">
-                    <thead>
-                        <tr>
-                            <th>Kuantitas Minimum</th>
-                            <th>Kuantitas Maksimum</th>
-                            <th>Harga per {{ $product->price_unit }}</th>
-                            <th>Hemat</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($product->price_tiers as $i => $tier)
-                            @php
-                                $minQty  = $tier['min_qty'] ?? '0';
-                                $maxQty  = isset($tier['max_qty']) && $tier['max_qty'] !== '' ? $tier['max_qty'] : '∞';
-                                $price   = intval($tier['price'] ?? $product->selling_price);
-                                $saving  = $product->selling_price - $price;
-                                $savePct = $product->selling_price > 0 ? round(($saving / $product->selling_price) * 100) : 0;
-                                $isBest  = ($i === count($product->price_tiers) - 1);
-                            @endphp
-                            <tr>
-                                <td>{{ $minQty }} {{ $product->price_unit }}</td>
-                                <td>
-                                    @if($maxQty === '∞') <span style="font-size:18px;">∞</span>
-                                    @else {{ $maxQty }} {{ $product->price_unit }}
-                                    @endif
-                                    @if($isBest)
-                                        <span class="tier-badge-best" style="margin-left:6px;">
-                                            <i class="fa-solid fa-crown" style="font-size:9px;"></i> Terbaik
-                                        </span>
-                                    @endif
-                                </td>
-                                <td>
-                                    <span class="tier-price">Rp {{ number_format($price, 0, ',', '.') }}</span>
-                                </td>
-                                <td>
-                                    @if($saving > 0)
-                                        <span class="tier-saving">
-                                            <i class="fa-solid fa-arrow-down"></i>
-                                            {{ $savePct }}% (Rp {{ number_format($saving, 0, ',', '.') }})
-                                        </span>
-                                    @else
-                                        <span style="color:var(--clr-text-muted);font-size:13px;">Harga Normal</span>
-                                    @endif
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    @endif
 </section>
 
 {{-- ═══ REVIEW / ULASAN SECTION ═══ --}}
@@ -1022,58 +981,61 @@
         <div class="related-inner">
             <div class="related-header">
                 <h2 class="section-title">Produk Sejenis</h2>
-                <p class="section-subtitle">Temukan lebih banyak pilihan kurma dari kategori yang sama.</p>
+                <p class="section-subtitle">Temukan pilihan lainnya dari kategori yang sama di Pusat Kurma Al Karim.</p>
             </div>
             <div class="related-grid">
                 @foreach($relatedProducts as $related)
                     @php
-                        $rStock    = $related->display_stock ?? 0;
-                        $rHasTiers = !empty($related->price_tiers) && count($related->price_tiers) > 1;
-                        $rWaText   = urlencode("Halo, saya ingin memesan *{$related->name}* (Rp " . number_format($related->selling_price,0,',','.') . "/{$related->price_unit}). Apakah stok tersedia?");
+                        $relTitle = \Illuminate\Support\Str::title((string) $related->name);
+                        $relSlugUrl = route('shop.product.show', ['slug' => filled($related->slug) ? $related->slug : $related->id]);
                     @endphp
-                    <div class="product-card" id="related-product-{{ $related->id }}">
-                        <div class="card-img-wrap">
+                    <article class="product-card" id="related-product-{{ $related->id }}">
+                        <a href="{{ $relSlugUrl }}" class="card-img-wrap" style="display:block;">
                             @if($related->image_path)
-                                <img src="{{ asset('storage/' . $related->image_path) }}" alt="{{ $related->name }}" class="card-img" loading="lazy" onerror="this.style.display='none'; this.parentElement.querySelector('.card-img-placeholder').style.display='flex';">
+                                <img src="{{ asset('storage/' . $related->image_path) }}"
+                                     alt="{{ $relTitle }} - Pusat Kurma Al Karim"
+                                     width="360"
+                                     height="360"
+                                     class="card-img"
+                                     loading="lazy"
+                                     decoding="async"
+                                     onerror="this.style.display='none'; this.parentElement.querySelector('.card-img-placeholder').style.display='flex';">
                             @endif
-                            <div class="card-img-placeholder" style="{{ $related->image_path ? 'display: none;' : '' }}"><i class="fa-solid fa-seedling"></i></div>
-                            @if($rHasTiers)
-                                <div class="card-badges"><span class="badge badge-wholesale"><i class="fa-solid fa-tag" style="font-size:9px;"></i> Grosir</span></div>
-                            @endif
+                            <div class="card-img-placeholder" style="{{ $related->image_path ? 'display: none;' : '' }}"><i class="fa-solid fa-seedling" aria-hidden="true"></i></div>
                             @if($related->category)
-                                <span class="badge-category">{{ $related->category }}</span>
+                                <span class="badge-category">{{ \Illuminate\Support\Str::title($related->category) }}</span>
                             @endif
-                        </div>
+                        </a>
                         <div class="card-body">
-                            <div class="card-name">{{ $related->name }}</div>
+                            <h3 class="card-name capitalize"><a href="{{ $relSlugUrl }}">{{ $relTitle }}</a></h3>
                             <div class="card-price-row">
                                 <span class="card-price">Rp {{ number_format($related->selling_price, 0, ',', '.') }}</span>
                                 <span class="card-price-unit">/ {{ $related->price_unit }}</span>
                             </div>
                         </div>
                         <div class="card-footer">
-                            <a href="{{ route('shop.product.show', $related) }}"
+                            <a href="{{ $relSlugUrl }}"
                                class="btn-detail"
                                style="background: var(--clr-surface-2); color: var(--clr-text); border: 1px solid var(--clr-border);"
                                id="related-detail-btn-{{ $related->id }}">
-                                <i class="fa-solid fa-eye"></i> Detail
+                                <i class="fa-solid fa-eye" aria-hidden="true"></i> Detail
                             </a>
-                            <button @click="addToCart({
+                            <button type="button"
+                                    @click="addToCart({
                                         id: {{ $related->id }},
-                                        sku: '{{ $related->sku }}',
-                                        name: '{{ addslashes($related->name) }}',
-                                        selling_price: {{ $related->selling_price }},
+                                        sku: '{{ addslashes((string) $related->sku) }}',
+                                        name: '{{ addslashes($relTitle) }}',
+                                        selling_price: {{ (int) $related->selling_price }},
                                         price_unit: '{{ $related->price_unit }}',
                                         image_path: '{{ $related->image_path }}',
-                                        weight_grams: {{ $related->weight_grams ?? 500 }},
-                                        price_tiers: {{ json_encode($related->price_tiers) }}
+                                        weight_grams: {{ $related->weight_grams ?? 500 }}
                                     })"
                                     class="btn-detail"
                                     id="related-add-cart-btn-{{ $related->id }}">
-                                <i class="fa-solid fa-cart-plus"></i> + Keranjang
+                                <i class="fa-solid fa-cart-plus" aria-hidden="true"></i> + Keranjang
                             </button>
                         </div>
-                    </div>
+                    </article>
                 @endforeach
             </div>
         </div>

@@ -22,8 +22,8 @@
                     <span class="chatbot-status-online" title="Online"></span>
                 </div>
                 <div class="chatbot-header-text">
-                    <h4>Asisten Pusat Kurma</h4>
-                    <p><span class="online-dot"></span> Siap memberi saran & bantuan</p>
+                    <div style="font-size:15px;font-weight:700;margin:0;line-height:1.2;">Asisten Pusat Kurma Al Karim</div>
+                    <p><span class="online-dot"></span> Siap memberi saran &amp; bantuan</p>
                 </div>
             </div>
             <div class="chatbot-header-actions">
@@ -43,8 +43,8 @@
                 <div class="msg-avatar"><i class="fa-solid fa-robot"></i></div>
                 <div class="msg-content">
                     <div class="msg-bubble">
-                        Assalamualaikum! Selamat datang di <strong>Pusat Kurma Cianjur</strong>.<br><br>
-                        Saya adalah **Asisten Rekomendasi**. Bingung memilih kurma yang tepat untuk keluarga, bumil, atau oleh-oleh? Silakan ketik pertanyaan Anda atau pilih topik di bawah ini:
+                        Assalamualaikum! Selamat datang di <strong>Pusat Kurma Al Karim</strong>.<br><br>
+                        Saya adalah <strong>Asisten Rekomendasi</strong>. Bingung memilih aneka kurma pilihan, makanan khas Timur Tengah, atau oleh-oleh haji &amp; umroh? Silakan ketik pertanyaan Anda atau pilih topik di bawah ini:
                     </div>
                     <span class="msg-time">{{ date('H:i') }}</span>
                 </div>
@@ -53,13 +53,13 @@
 
         {{-- Quick Reply Chips --}}
         <div id="chatbot-quick-replies" class="chatbot-quick-replies">
-            <button type="button" class="chip-btn" data-query="Rekomendasi Kurma"> Rekomendasi Kurma</button>
-            <button type="button" class="chip-btn" data-query="Ibu Hamil & Promil"> Ibu Hamil & Promil</button>
-            <button type="button" class="chip-btn" data-query="Oleh-oleh & Hampers"> Oleh-oleh & Hampers</button>
-            <button type="button" class="chip-btn" data-query="Kurma Ajwa"> Kurma Ajwa</button>
-            <button type="button" class="chip-btn" data-query="Kurma Sukari"> Kurma Sukari</button>
-            <button type="button" class="chip-btn" data-query="Lokasi Toko"> Lokasi Toko</button>
-            <button type="button" class="chip-btn" data-query="Info Ongkir"> Info Ongkir</button>
+            <button type="button" class="chip-btn" data-query="Rekomendasi Kurma">Rekomendasi Kurma</button>
+            <button type="button" class="chip-btn" data-query="Ibu Hamil & Promil">Ibu Hamil &amp; Promil</button>
+            <button type="button" class="chip-btn" data-query="Oleh-oleh & Hampers">Oleh-oleh &amp; Hampers</button>
+            <button type="button" class="chip-btn" data-query="Makanan Timur Tengah">Makanan Timur Tengah</button>
+            <button type="button" class="chip-btn" data-query="Madu & Herbal">Madu &amp; Herbal</button>
+            <button type="button" class="chip-btn" data-query="Lokasi Toko">Lokasi Toko</button>
+            <button type="button" class="chip-btn" data-query="Info Ongkir">Info Ongkir</button>
         </div>
 
         {{-- Footer Input Form --}}
@@ -749,7 +749,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 reply: 'Mohon maaf, terjadi kendala koneksi. Anda juga dapat langsung bertanya ke Customer Service kami via WhatsApp.',
                 action_button: {
                     label: 'Chat WhatsApp CS',
-                    url: 'https://wa.me/6281234567890?text=Halo%20Admin%20Pusat%20Kurma',
+                    url: 'https://wa.me/{{ preg_replace("/\D+/", "", (string) ($shop_settings["shop_whatsapp"] ?? "6282396572250")) }}?text=Halo%20Admin%20Pusat%20Kurma%20Al%20Karim',
                     icon: 'fa-brands fa-whatsapp'
                 },
                 quick_replies: ['Rekomendasi Kurma', 'Cek Ongkir']
