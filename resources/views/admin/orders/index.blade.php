@@ -32,6 +32,7 @@
         showReceiptModal: false,
         receiptOrderId: null,
         receiptOrderCode: '',
+        receiptLayout: 'a4-horizontal',
         receiptOpts: {
             show_shop_name: true,
             show_shop_address: true,
@@ -69,8 +70,7 @@
                 this.receiptOpts.sender_phone = '';
             }
         },
-        printCustomReceipt() {
-            if (!this.receiptOrderId) return;
+        buildReceiptParams() {
             const params = new URLSearchParams({
                 show_shop_name: this.receiptOpts.show_shop_name ? '1' : '0',
                 show_shop_address: this.receiptOpts.show_shop_address ? '1' : '0',
@@ -84,6 +84,19 @@
             if (this.receiptOpts.sender_phone.trim() !== '') {
                 params.set('sender_phone', this.receiptOpts.sender_phone.trim());
             }
+            return params;
+        },
+        openInteractivePrint() {
+            if (!this.receiptOrderId) return;
+            const params = this.buildReceiptParams();
+            params.set('layout', this.receiptLayout || 'a4-horizontal');
+            const url = '/admin/orders/' + this.receiptOrderId + '/print?' + params.toString();
+            window.open(url, '_blank', 'noopener');
+            this.showReceiptModal = false;
+        },
+        printCustomReceipt() {
+            if (!this.receiptOrderId) return;
+            const params = this.buildReceiptParams();
             const url = '/admin/orders/' + this.receiptOrderId + '/receipt-pdf?' + params.toString();
             window.open(url, '_blank', 'noopener');
             this.showReceiptModal = false;

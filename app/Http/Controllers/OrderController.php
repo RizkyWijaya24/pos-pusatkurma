@@ -608,15 +608,11 @@ class OrderController extends Controller
     }
 
     /**
-     * Cetak Resi Pesanan Online PDF ukuran A4 (alamat + daftar pesanan).
-     * Mendukung opsi custom / mode reseller (sembunyikan info toko, harga, no HP penerima, atau ganti pengirim).
+     * Ekstrak opsi custom / mode reseller cetak resi pesanan online.
      */
-    public function receiptPdf(Request $request, Order $order)
+    private function extractReceiptOptions(Request $request): array
     {
-        $order->load(['orderItems.product']);
-        $profile = \App\Models\Setting::shopProfile();
-
-        $options = [
+        return [
             'show_shop_name'      => $request->has('show_shop_name') ? $request->boolean('show_shop_name') : true,
             'show_shop_address'   => $request->has('show_shop_address') ? $request->boolean('show_shop_address') : true,
             'show_shop_phone'     => $request->has('show_shop_phone') ? $request->boolean('show_shop_phone') : true,
@@ -625,6 +621,35 @@ class OrderController extends Controller
             'sender_name'         => mb_substr(trim((string) $request->query('sender_name', '')), 0, 120),
             'sender_phone'        => mb_substr(trim((string) $request->query('sender_phone', '')), 0, 40),
         ];
+    }
+
+    /**
+     * Halaman cetak HTML interaktif Resi Pengiriman / Packing List
+     * dengan dukungan penggabungan PDF Resi Everpro client-side (PDF.js).
+     */
+    public function printReceipt(Request $request, Order $order)
+    {
+        $order->load(['orderItems.product']);
+        $profile = \App\Models\Setting::shopProfile();
+        $options = $this->extractReceiptOptions($request);
+
+        $layoutParam = (string) $request->query('layout', '');
+        $validLayouts = ['a4-horizontal', 'a4-vertical', 'thermal-a6'];
+        $hasExplicitLayout = in_array($layoutParam, $validLayouts, true);
+        $defaultLayout = $hasExplicitLayout ? $layoutParam : 'a4-horizontal';
+
+        return view('admin.orders.print_receipt', compact('order', 'profile', 'options', 'defaultLayout', 'hasExplicitLayout'));
+    }
+
+    /**
+     * Cetak Resi Pesanan Online PDF ukuran A4 (alamat + daftar pesanan).
+     * Mendukung opsi custom / mode reseller (sembunyikan info toko, harga, no HP penerima, atau ganti pengirim).
+     */
+    public function receiptPdf(Request $request, Order $order)
+    {
+        $order->load(['orderItems.product']);
+        $profile = \App\Models\Setting::shopProfile();
+        $options = $this->extractReceiptOptions($request);
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.orders.receipt_pdf', compact('order', 'profile', 'options'))
             ->setPaper('a4', 'portrait');
