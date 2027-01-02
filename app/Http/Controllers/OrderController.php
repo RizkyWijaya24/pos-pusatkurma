@@ -613,13 +613,15 @@ class OrderController extends Controller
     private function extractReceiptOptions(Request $request): array
     {
         return [
-            'show_shop_name'      => $request->has('show_shop_name') ? $request->boolean('show_shop_name') : true,
-            'show_shop_address'   => $request->has('show_shop_address') ? $request->boolean('show_shop_address') : true,
-            'show_shop_phone'     => $request->has('show_shop_phone') ? $request->boolean('show_shop_phone') : true,
-            'show_prices'         => $request->has('show_prices') ? $request->boolean('show_prices') : true,
-            'show_customer_phone' => $request->has('show_customer_phone') ? $request->boolean('show_customer_phone') : true,
-            'sender_name'         => mb_substr(trim((string) $request->query('sender_name', '')), 0, 120),
-            'sender_phone'        => mb_substr(trim((string) $request->query('sender_phone', '')), 0, 40),
+            'show_shop_name'        => $request->has('show_shop_name') ? $request->boolean('show_shop_name') : true,
+            'show_shop_address'     => $request->has('show_shop_address') ? $request->boolean('show_shop_address') : true,
+            'show_shop_phone'       => $request->has('show_shop_phone') ? $request->boolean('show_shop_phone') : true,
+            'show_prices'           => $request->has('show_prices') ? $request->boolean('show_prices') : true,
+            'show_product_names'    => $request->has('show_product_names') ? $request->boolean('show_product_names') : true,
+            'show_customer_phone'   => $request->has('show_customer_phone') ? $request->boolean('show_customer_phone') : true,
+            'show_customer_address' => $request->has('show_customer_address') ? $request->boolean('show_customer_address') : true,
+            'sender_name'           => mb_substr(trim((string) $request->query('sender_name', '')), 0, 120),
+            'sender_phone'          => mb_substr(trim((string) $request->query('sender_phone', '')), 0, 40),
         ];
     }
 

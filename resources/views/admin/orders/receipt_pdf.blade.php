@@ -118,13 +118,15 @@
 </head>
 @php
     $opts = array_merge([
-        'show_shop_name'      => true,
-        'show_shop_address'   => true,
-        'show_shop_phone'     => true,
-        'show_prices'         => true,
-        'show_customer_phone' => true,
-        'sender_name'         => '',
-        'sender_phone'        => '',
+        'show_shop_name'        => true,
+        'show_shop_address'     => true,
+        'show_shop_phone'       => true,
+        'show_prices'           => true,
+        'show_product_names'    => true,
+        'show_customer_phone'   => true,
+        'show_customer_address' => true,
+        'sender_name'           => '',
+        'sender_phone'          => '',
     ], is_array($options ?? null) ? $options : []);
 
     $hasCustomSender = $opts['sender_name'] !== '' || $opts['sender_phone'] !== '';
@@ -166,14 +168,16 @@
     <table class="info-grid">
         <tr>
             <td class="info-box">
-                <p class="info-title">Penerima &amp; Alamat Pengiriman</p>
+                <p class="info-title">{{ $opts['show_customer_address'] ? 'Penerima & Alamat Pengiriman' : 'Penerima' }}</p>
                 <p class="info-name">{{ $order->customer_name }}</p>
                 @if($opts['show_customer_phone'])
                     <p class="info-text"><strong>WhatsApp / HP:</strong> {{ $order->customer_phone }}</p>
                 @endif
-                <p class="info-text"><strong>Alamat:</strong> {{ $order->shipping_address ?: '-' }}</p>
-                @if($order->destination_city_name)
-                    <p class="info-text"><strong>Tujuan / Cabang:</strong> {{ $order->destination_city_name }}</p>
+                @if($opts['show_customer_address'])
+                    <p class="info-text"><strong>Alamat:</strong> {{ $order->shipping_address ?: '-' }}</p>
+                    @if($order->destination_city_name)
+                        <p class="info-text"><strong>Tujuan / Cabang:</strong> {{ $order->destination_city_name }}</p>
+                    @endif
                 @endif
             </td>
             <td class="info-box">
@@ -184,6 +188,7 @@
         </tr>
     </table>
 
+    @if($opts['show_product_names'])
     <table class="items-table">
         <thead>
             <tr>
@@ -221,6 +226,7 @@
             @endforeach
         </tbody>
     </table>
+    @endif
 
     @if($opts['show_prices'])
         <table class="summary-table">

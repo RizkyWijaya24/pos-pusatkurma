@@ -101,9 +101,21 @@
                 </label>
 
                 <label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700 dark:text-purple-100 cursor-pointer select-none">
+                    <input type="checkbox" x-model="receiptOpts.show_product_names"
+                           class="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600">
+                    <span>Tampilkan Nama Produk / Daftar Barang</span>
+                </label>
+
+                <label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700 dark:text-purple-100 cursor-pointer select-none">
                     <input type="checkbox" x-model="receiptOpts.show_customer_phone"
                            class="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600">
                     <span>Tampilkan No. HP Penerima</span>
+                </label>
+
+                <label class="flex items-center gap-2.5 text-sm font-semibold text-slate-700 dark:text-purple-100 cursor-pointer select-none">
+                    <input type="checkbox" x-model="receiptOpts.show_customer_address"
+                           class="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600">
+                    <span>Tampilkan Alamat Penerima</span>
                 </label>
             </div>
 

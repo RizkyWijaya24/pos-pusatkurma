@@ -38,7 +38,9 @@
             show_shop_address: true,
             show_shop_phone: true,
             show_prices: true,
+            show_product_names: true,
             show_customer_phone: true,
+            show_customer_address: true,
             sender_name: '',
             sender_phone: ''
         },
@@ -65,7 +67,9 @@
                 this.receiptOpts.show_shop_address = true;
                 this.receiptOpts.show_shop_phone = true;
                 this.receiptOpts.show_prices = true;
+                this.receiptOpts.show_product_names = true;
                 this.receiptOpts.show_customer_phone = true;
+                this.receiptOpts.show_customer_address = true;
                 this.receiptOpts.sender_name = '';
                 this.receiptOpts.sender_phone = '';
             }
@@ -76,7 +80,9 @@
                 show_shop_address: this.receiptOpts.show_shop_address ? '1' : '0',
                 show_shop_phone: this.receiptOpts.show_shop_phone ? '1' : '0',
                 show_prices: this.receiptOpts.show_prices ? '1' : '0',
-                show_customer_phone: this.receiptOpts.show_customer_phone ? '1' : '0'
+                show_product_names: this.receiptOpts.show_product_names ? '1' : '0',
+                show_customer_phone: this.receiptOpts.show_customer_phone ? '1' : '0',
+                show_customer_address: this.receiptOpts.show_customer_address ? '1' : '0'
             });
             if (this.receiptOpts.sender_name.trim() !== '') {
                 params.set('sender_name', this.receiptOpts.sender_name.trim());

@@ -702,9 +702,11 @@
             text-align: center;
         }
 
-        /* Hide price columns & summary dynamically */
+        /* Hide price, product names, or customer address dynamically */
         .hide-prices .price-col,
-        .hide-prices .price-summary {
+        .hide-prices .price-summary,
+        .hide-product-names .product-list-block,
+        .hide-customer-address .customer-address-block {
             display: none !important;
         }
 
@@ -999,13 +1001,15 @@
 </head>
 @php
     $opts = array_merge([
-        'show_shop_name'      => true,
-        'show_shop_address'   => true,
-        'show_shop_phone'     => true,
-        'show_prices'         => true,
-        'show_customer_phone' => true,
-        'sender_name'         => '',
-        'sender_phone'        => '',
+        'show_shop_name'        => true,
+        'show_shop_address'     => true,
+        'show_shop_phone'       => true,
+        'show_prices'           => true,
+        'show_product_names'    => true,
+        'show_customer_phone'   => true,
+        'show_customer_address' => true,
+        'sender_name'           => '',
+        'sender_phone'          => '',
     ], is_array($options ?? null) ? $options : []);
 
     $hasCustomSender = $opts['sender_name'] !== '' || $opts['sender_phone'] !== '';
@@ -1026,11 +1030,13 @@
     }
 
     $basePdfParams = [
-        'show_shop_name'      => $opts['show_shop_name'] ? '1' : '0',
-        'show_shop_address'   => $opts['show_shop_address'] ? '1' : '0',
-        'show_shop_phone'     => $opts['show_shop_phone'] ? '1' : '0',
-        'show_prices'         => $opts['show_prices'] ? '1' : '0',
-        'show_customer_phone' => $opts['show_customer_phone'] ? '1' : '0',
+        'show_shop_name'        => $opts['show_shop_name'] ? '1' : '0',
+        'show_shop_address'     => $opts['show_shop_address'] ? '1' : '0',
+        'show_shop_phone'       => $opts['show_shop_phone'] ? '1' : '0',
+        'show_prices'           => $opts['show_prices'] ? '1' : '0',
+        'show_product_names'    => $opts['show_product_names'] ? '1' : '0',
+        'show_customer_phone'   => $opts['show_customer_phone'] ? '1' : '0',
+        'show_customer_address' => $opts['show_customer_address'] ? '1' : '0',
     ];
     if ($opts['sender_name'] !== '') $basePdfParams['sender_name'] = $opts['sender_name'];
     if ($opts['sender_phone'] !== '') $basePdfParams['sender_phone'] = $opts['sender_phone'];
@@ -1110,7 +1116,17 @@
 
                 <label class="tb-toggle" for="toggle-show-prices">
                     <input type="checkbox" id="toggle-show-prices" {{ $opts['show_prices'] ? 'checked' : '' }}>
-                    <span>Tampilkan Harga</span>
+                    <span>Harga</span>
+                </label>
+
+                <label class="tb-toggle" for="toggle-show-products">
+                    <input type="checkbox" id="toggle-show-products" {{ $opts['show_product_names'] ? 'checked' : '' }}>
+                    <span>Nama Produk</span>
+                </label>
+
+                <label class="tb-toggle" for="toggle-show-address">
+                    <input type="checkbox" id="toggle-show-address" {{ $opts['show_customer_address'] ? 'checked' : '' }}>
+                    <span>Alamat</span>
                 </label>
             </div>
         </div>
@@ -1124,7 +1140,7 @@
     {{-- ═══════════════════════════════════════════
          AREA PRATINJAU & CETAK
     ═══════════════════════════════════════════ --}}
-    <main id="print-root" class="layout-{{ $defaultLayout }} no-everpro {{ $opts['show_prices'] ? '' : 'hide-prices' }}">
+    <main id="print-root" class="layout-{{ $defaultLayout }} no-everpro {{ $opts['show_prices'] ? '' : 'hide-prices' }} {{ $opts['show_product_names'] ? '' : 'hide-product-names' }} {{ $opts['show_customer_address'] ? '' : 'hide-customer-address' }}">
         <div class="print-stage">
             <div id="print-sheet">
 
@@ -1183,15 +1199,17 @@
 
                     <div class="pl-info-grid">
                         <div class="pl-info-box">
-                            <div class="pl-info-title">Penerima &amp; Alamat Pengiriman</div>
+                            <div class="pl-info-title">Penerima</div>
                             <div class="pl-customer-name">{{ $order->customer_name }}</div>
                             @if($opts['show_customer_phone'])
                                 <div class="pl-info-line"><strong>HP/WA:</strong> {{ $order->customer_phone }}</div>
                             @endif
-                            <div class="pl-info-line"><strong>Alamat:</strong> {{ $order->shipping_address ?: '-' }}</div>
-                            @if($order->destination_city_name)
-                                <div class="pl-info-line"><strong>Tujuan:</strong> {{ $order->destination_city_name }}</div>
-                            @endif
+                            <div class="customer-address-block">
+                                <div class="pl-info-line"><strong>Alamat:</strong> {{ $order->shipping_address ?: '-' }}</div>
+                                @if($order->destination_city_name)
+                                    <div class="pl-info-line"><strong>Tujuan:</strong> {{ $order->destination_city_name }}</div>
+                                @endif
+                            </div>
                         </div>
                         <div class="pl-info-box">
                             <div class="pl-info-title">Status Pesanan</div>
@@ -1202,13 +1220,13 @@
                             <div class="pl-info-line">
                                 <strong>Status:</strong> {{ strtoupper($order->status) }}
                             </div>
-                            <div class="pl-info-line">
+                            <div class="pl-info-line product-list-block">
                                 <strong>Jumlah SKU:</strong> {{ $order->orderItems->count() }} item
                             </div>
                         </div>
                     </div>
 
-                    <table class="pl-items-table">
+                    <table class="pl-items-table product-list-block">
                         <thead>
                             <tr>
                                 <th class="center" style="width: 22px;">&#10003;</th>
@@ -1252,7 +1270,7 @@
                         </tbody>
                     </table>
 
-                    <div class="pl-total-items-bar">
+                    <div class="pl-total-items-bar product-list-block">
                         <span>Total: {{ $order->orderItems->count() }} jenis produk</span>
                         <span>Diperiksa: ____________</span>
                     </div>
@@ -1328,6 +1346,8 @@
             const nextPageBtn = document.getElementById('btn-pdf-next');
             const pageIndicator = document.getElementById('pdf-page-indicator');
             const priceToggle = document.getElementById('toggle-show-prices');
+            const productsToggle = document.getElementById('toggle-show-products');
+            const addressToggle = document.getElementById('toggle-show-address');
             const domPdfLink = document.getElementById('btn-download-dompdf');
             const hintTitle = document.getElementById('tb-hint-title');
             const hintText = document.getElementById('tb-hint-text');
@@ -1511,6 +1531,8 @@
             function syncDomPdfLink() {
                 const params = new URLSearchParams(initialConfig.basePdfParams);
                 params.set('show_prices', priceToggle.checked ? '1' : '0');
+                params.set('show_product_names', productsToggle.checked ? '1' : '0');
+                params.set('show_customer_address', addressToggle.checked ? '1' : '0');
                 domPdfLink.href = initialConfig.basePdfUrl + '?' + params.toString();
             }
 
@@ -1537,6 +1559,16 @@
 
             priceToggle.addEventListener('change', function () {
                 rootEl.classList.toggle('hide-prices', !this.checked);
+                syncDomPdfLink();
+            });
+
+            productsToggle.addEventListener('change', function () {
+                rootEl.classList.toggle('hide-product-names', !this.checked);
+                syncDomPdfLink();
+            });
+
+            addressToggle.addEventListener('change', function () {
+                rootEl.classList.toggle('hide-customer-address', !this.checked);
                 syncDomPdfLink();
             });
 
